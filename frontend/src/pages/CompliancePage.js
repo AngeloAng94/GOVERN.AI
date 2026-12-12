@@ -155,7 +155,7 @@ export default function CompliancePage() {
                     <ShieldCheck className="w-4 h-4 text-blue-400" />
                   </div>
                   <span className="text-xs text-slate-500 font-mono uppercase tracking-widest">
-                    {lang === "it" ? "Punteggio Totale" : "Overall Score"}
+                    {lang === "it" ? "Avanzamento medio dichiarato" : "Avg. declared progress"}
                   </span>
                 </div>
                 <div className="font-['Space_Grotesk'] text-4xl font-bold text-white">{overallProgress}%</div>
