@@ -1,383 +1,392 @@
 # GOVERN.AI
 
 ![CI](https://github.com/AngeloAng94/GOVERN.AI/actions/workflows/ci.yml/badge.svg)
-![Version](https://img.shields.io/badge/version-MVP%20v3.0-blue)
-![Tests](https://img.shields.io/badge/tests-50%2F50%20passed-brightgreen)
-![Standards](https://img.shields.io/badge/compliance-8%20standards-orange)
 ![License](https://img.shields.io/badge/license-MIT-green)
 
-### Sovereign Control Plane for Enterprise AI
+Spazio di lavoro per la governance degli agenti AI in azienda, di ANTHERA Systems.
+Versione **MVP 3.1**. Stack: FastAPI + MongoDB (backend), React SPA (frontend).
 
-#### powered by ANTHERA | antherasystems.com
+Serve a DPO, CISO e compliance manager per tenere in un unico posto l'inventario
+degli agenti AI, le policy che li riguardano, lo stato di avanzamento sulle
+normative e la traccia delle decisioni, ed esportare tutto per gli auditor.
 
----
+## Cosa fa (e cosa no)
 
-GOVERN.AI is the governance and compliance platform for enterprise AI agents — built for the European and international regulatory landscape.
+Funzionalità presenti nel codice e coperte dai test:
 
-Designed for **DPO**, **CISO**, **Compliance Managers** and **AI Engineers** who need to demonstrate regulatory compliance without slowing down AI adoption.
+- **Registro agenti AI**: anagrafica degli agenti con livello di rischio
+  (basso/medio/alto/critico), classificazione dei dati, owner, azioni consentite
+  e domini vietati. La classificazione del rischio la sceglie l'utente.
+- **Registro policy** per normativa, con **rilevamento conflitti**: analisi
+  statica delle policy registrate che segnala conflitti di azione, lacune di
+  copertura, sovrapposizioni e ridondanze, con guida alla risoluzione e
+  risoluzione documentata (note obbligatorie, finisce nell'audit trail).
+- **Stato di compliance** su 8 normative (EU AI Act, GDPR, ISO 27001, ISO 42001,
+  DORA, NIS2, SOX, D.Lgs. 262/2005): stato e percentuale sono un'**autovalutazione**
+  aggiornata a mano da DPO/admin nella pagina Compliance.
+- **Compliance score 0–100 con spiegazione** (Intelligence Center): indicatore
+  **euristico**, deterministico, calcolato solo dai dati inseriti (rischio,
+  copertura policy, esiti audit, conflitti aperti) con pesi fissi. Ogni score
+  riporta i fattori positivi/negativi e le azioni suggerite.
+- **Wizard SOX 404**: 20 controlli modello in 5 domini, stato ed evidenze per
+  controllo, Audit Readiness Score, report JSON/PDF.
+- **Audit trail** degli eventi registrati dalla piattaforma (login riusciti e
+  falliti, creazione/modifica/cancellazione di agenti e policy, risoluzione
+  conflitti, aggiornamenti di compliance e dei controlli SOX, domande ad ARIA), con filtri ed
+  **export CSV/PDF**.
+- **ARIA**, assistente normativo su LLM (OpenAI tramite litellm; opzionale
+  "Sovereign mode" con Apertus via Public AI). Funziona solo con una chiave API
+  configurata; senza chiave il resto dell'applicazione funziona normalmente.
+- **Quattro ruoli** (admin > dpo > auditor > viewer) applicati lato server su
+  ogni endpoint e riflessi nell'interfaccia.
+- Interfaccia **italiano/inglese**.
 
----
+Cosa **non** fa, per evitare equivoci:
 
-## Key Features
+- **Non è una certificazione** né una valutazione legale: score e percentuali
+  sono indicatori interni basati su dati autodichiarati.
+- **Nessuna integrazione** con sistemi esterni (IAM, SIEM, ServiceNow, autorità,
+  enti di certificazione). Le 8 normative sono un catalogo di riferimento
+  interno; il numero di requisiti per normativa è una checklist interna, non un
+  conteggio ufficiale degli articoli.
+- **Nessun monitoraggio in tempo reale** e nessuna intercettazione delle azioni
+  degli agenti: le policy sono documentali, il campo "enforcement" descrive la
+  modalità prevista ma la piattaforma non blocca né filtra chiamate. Non esiste
+  un'API di ingestion per eventi provenienti dagli agenti.
+- ARIA mostra la risposta progressivamente (Server-Sent Events), ma il testo è
+  generato per intero dall'LLM prima dell'invio.
+- Single-tenant: un'installazione = un'organizzazione.
 
-- **Agent Registry**: register and classify AI agents by risk level (14 enterprise agents demo)
-- **Policy Engine**: define and enforce governance policies per normativa with **automated conflict detection**
-- **Policy Conflict Detection**: identifies action conflicts, gaps, overlaps, and redundancies across policies
-- **Compliance Intelligence Engine**: deterministic, explainable scoring of agents, standards, and overall governance posture
-- **Explainability Layer**: structured explanations with score breakdown, positive/negative drivers, methodology notes
-- **Intelligence Center**: premium dashboard with score ring, agent ranking, standard scores, insights, risks, and remediations
-- **SOX Section 404 Wizard**: guided workflow for internal control assessment with **Audit Readiness Score**
-- **Audit Trail**: complete log of all agent actions, exportable PDF/CSV
-- **Compliance Dashboard**: monitor **8 regulatory standards** in real-time
-- **ARIA Assistant**: AI expert on EU AI Act, GDPR, DORA, NIS2, SOX, D.Lgs. 262 — with **SSE streaming**
-- **JWT Auth + RBAC**: 4-role hierarchy (Admin, DPO, Auditor, Viewer)
-- **Analytics**: risk distribution, audit outcome, and compliance progress charts (Recharts)
-- **Export**: PDF and CSV reports for auditors and regulators
-- **Bilingual**: full IT/EN internationalization
+### Dati demo
 
----
+Un'installazione nuova contiene solo il catalogo di riferimento (8 normative in
+stato "non valutato" allo 0%, 20 controlli SOX "non iniziati") e nessun utente
+demo. Lo scenario dimostrativo (banca fittizia: 14 agenti, 20 policy con
+conflitti voluti, 150 eventi di audit, percentuali illustrative) si carica solo
+con `SEED_DEMO_DATA=true`; in quel caso l'interfaccia mostra un banner
+"DATI DIMOSTRATIVI". Gli account demo si creano solo con `SEED_DEMO_USERS=true`.
+In produzione entrambi restano `false`.
 
-## Compliance Coverage
+## Quick Start (da clone pulito)
 
-| Standard | Description | Status | Progress |
-|----------|-------------|--------|----------|
-| EU AI Act | European AI Regulation | In Progress | 45% |
-| GDPR | Data Protection Regulation | In Progress | 78% |
-| ISO 27001 | Information Security Management | Compliant | 92% |
-| ISO 42001 | AI Management System | In Progress | 34% |
-| DORA | Digital Operational Resilience | In Progress | 61% |
-| NIS2 | Cybersecurity Directive | In Progress | 83% |
-| SOX | Sarbanes-Oxley Act (Section 404) | In Progress | 56% |
-| D.Lgs. 262/2005 | Italian Financial Reporting Controls | In Progress | 48% |
+### Opzione A — Docker Compose (tutto in locale)
 
----
-
-## Tech Stack
-
-| Layer | Technology | Version |
-|-------|------------|---------|
-| Backend | FastAPI + Python | 0.110.1 |
-| Runtime | Uvicorn (async) | 0.25.0 |
-| Frontend | React + TailwindCSS | 19.0.0 |
-| UI | Shadcn/UI + Radix | — |
-| Database | MongoDB (Motor async) | 7.0 |
-| LLM | litellm (OpenAI GPT-4o default, configurable) | 1.80.0 |
-| Auth | JWT HS256 + bcrypt | — |
-| Export | ReportLab (PDF) | 4.1.0 |
-| Charts | Recharts | 3.6.0 |
-
----
-
-## Quick Start — Docker (Recommended)
-
-**Prerequisites:** Docker >= 24.0, Docker Compose >= 2.0, Git
-
-### Step 1 — Clone
+Prerequisiti: Docker 24+ con Docker Compose v2, Git, OpenSSL.
 
 ```bash
-git clone https://github.com/AngeloAng94/GOVERN.AI
+git clone https://github.com/AngeloAng94/GOVERN.AI.git
+```
+
+```bash
 cd GOVERN.AI
 ```
 
-### Step 2 — Configure
+```bash
+cp .env.example .env
+```
+
+Nel file `.env` imposta almeno:
+
+- `MONGO_ROOT_PASSWORD`: password del MongoDB incluso (solo lettere e cifre),
+  per esempio l'output di `openssl rand -hex 24`
+- `SECRET_KEY`: almeno 32 caratteri casuali, per esempio `openssl rand -hex 32`
+- `ADMIN_PASSWORD`: password del primo amministratore (almeno 10 caratteri)
+
+Per una demo locale puoi anche mettere `SEED_DEMO_DATA=true`, `SEED_DEMO_USERS=true`
+e una `DEMO_PASSWORD`.
 
 ```bash
-cp .env.example backend/.env
+docker compose up --build
 ```
 
-Edit `backend/.env` and set:
-- `OPENAI_API_KEY` = your OpenAI API key (or any litellm-compatible key)
-- `LLM_MODEL` = model identifier (default: `openai/gpt-4o`)
-- `JWT_SECRET_KEY` = random string, min 32 chars
+Apri http://localhost:3000 e accedi con utente `admin` (o il valore di
+`ADMIN_USERNAME`) e la `ADMIN_PASSWORD` scelta. Dopo il primo avvio puoi togliere
+`ADMIN_PASSWORD` dal `.env`: l'utente resta nel database.
 
-```bash
-cp .env.example frontend/.env
-```
+Cosa avvia il compose:
 
-(default values work for local development)
+| Servizio | Porta | Note |
+|----------|-------|------|
+| `mongodb` | nessuna esposta | autenticazione sempre attiva, credenziali da `.env` (obbligatorie: senza, il compose si ferma) |
+| `backend` | `127.0.0.1:8001` | FastAPI, raggiungibile solo dalla macchina locale |
+| `frontend` | `3000` | nginx non-root; serve la SPA e inoltra `/api` al backend sulla stessa origine |
 
-### Step 3 — Start
+### Opzione B — Avvio manuale (sviluppo)
 
-```bash
-docker-compose up --build
-```
+Prerequisiti: Python 3.11+, Node.js 20 con Yarn 1.x, MongoDB 7+ in ascolto su
+`localhost:27017` (per esempio `docker run -d --name governai-mongo -p 127.0.0.1:27017:27017 mongo:7.0`).
 
-### Step 4 — Open
-
-```
-http://localhost:3000
-```
-
-**Default credentials** (CHANGE IN PRODUCTION):
-- Username: `admin`
-- Password: set via the `ADMIN_PASSWORD` environment variable. If it is not set, a
-  secure random password is generated at first boot and printed **once** to the
-  backend console/logs. Copy it from there on the first run.
-
----
-
-## Manual Setup — Development
-
-### Backend
+**Backend** (terminale 1):
 
 ```bash
 cd backend
+```
+
+```bash
+python -m venv .venv && . .venv/bin/activate
+```
+
+```bash
 pip install -r requirements.txt
+```
+
+```bash
+cp ../.env.example .env
+```
+
+In `backend/.env` imposta `SECRET_KEY` (32+ caratteri) e `ADMIN_PASSWORD`;
+`MONGO_URL=mongodb://localhost:27017` e `CORS_ORIGINS=http://localhost:3000`
+sono già i valori giusti per lo sviluppo locale.
+
+```bash
 uvicorn server:app --reload --port 8001
 ```
 
-### Frontend
+Verifica: http://localhost:8001/api/health deve rispondere `{"status":"ok", ...}`.
+La documentazione interattiva delle API è su http://localhost:8001/api/docs
+(disattivata con `ENVIRONMENT=production`).
+
+**Frontend** (terminale 2):
 
 ```bash
 cd frontend
-yarn install
+```
+
+```bash
+cp .env.example .env
+```
+
+```bash
+yarn install --frozen-lockfile
+```
+
+```bash
 yarn start
 ```
 
-### MongoDB (Docker only)
+Apri http://localhost:3000 e accedi con l'amministratore.
+
+### Primo utente amministratore
+
+Nessuna credenziale è predefinita. Due modi:
+
+1. **Variabili d'ambiente** (consigliato, funziona anche su Render): imposta
+   `ADMIN_PASSWORD` (e se vuoi `ADMIN_USERNAME`, `ADMIN_EMAIL`) e avvia il
+   backend. Se l'utente non esiste viene creato; la password non viene mai
+   scritta nei log. Poi rimuovi `ADMIN_PASSWORD`.
+2. **Script** (con accesso a una shell sul backend):
+
+   ```bash
+   cd backend && python create_admin.py --username admin --email admin@example.com
+   ```
+
+   La password viene chiesta in modo interattivo; con `--reset` cambia la
+   password di un utente esistente.
+
+Gli altri utenti li crea un admin con `POST /api/auth/register` (ruoli `admin`,
+`dpo`, `auditor`, `viewer`; password di almeno 10 caratteri).
+
+## Variabili d'ambiente
+
+L'elenco completo, con descrizioni, è in [`.env.example`](.env.example). Nessun
+segreto ha un valore di default nel codice: se manca qualcosa di obbligatorio il
+backend si rifiuta di partire con un messaggio esplicito.
+
+| Variabile | Obbligatoria | Descrizione |
+|-----------|--------------|-------------|
+| `MONGO_URL` | sì | Connection string MongoDB |
+| `DB_NAME` | no (default `governai`) | Nome del database |
+| `SECRET_KEY` | sì | Firma dei token di sessione, almeno 32 caratteri (accettato anche il vecchio nome `JWT_SECRET_KEY`) |
+| `CORS_ORIGINS` | no | Origini ammesse, separate da virgola; `*` viene rifiutato (accettato anche `ALLOWED_ORIGINS`) |
+| `ENVIRONMENT` | no | `production` attiva i controlli più severi e spegne `/api/docs` |
+| `COOKIE_SECURE` | no (default `auto`) | Flag `Secure` del cookie di sessione: `auto`, `true`, `false` |
+| `JWT_EXPIRATION_HOURS` | no (default 8) | Durata della sessione |
+| `ADMIN_USERNAME` / `ADMIN_EMAIL` / `ADMIN_PASSWORD` | no | Creazione del primo amministratore |
+| `SEED_DEMO_USERS` | no (default `false`) | Crea `demo-admin`, `demo-dpo`, `demo-auditor`, `demo-viewer` |
+| `DEMO_PASSWORD` | solo con `SEED_DEMO_USERS=true` | Password degli account demo (min. 10 caratteri) |
+| `SEED_DEMO_DATA` | no (default `false`) | Carica lo scenario demo |
+| `LOGIN_RATE_LIMIT` / `LOGIN_USER_RATE_LIMIT` | no | Limiti di login per IP (default `5/minute`) e per username (default `10/15minutes`) |
+| `REDIS_URL` | no | Storage condiviso per il rate limiting; senza, in memoria |
+| `PORT` / `WEB_CONCURRENCY` | no | Porta e numero di worker dell'immagine Docker (default 8001 e 1) |
+| `OPENAI_API_KEY`, `LLM_MODEL` | no | Provider LLM di ARIA |
+| `LLM_SOVEREIGN_ENABLED`, `PUBLICAI_API_KEY` | no | Sovereign mode (Apertus) |
+| `REACT_APP_BACKEND_URL` | no (frontend, al build) | URL base delle API; vuoto = stessa origine (`/api`) |
+
+## Sicurezza
+
+- Sessione in **cookie httpOnly** (`SameSite=Lax`, `Secure` in HTTPS); il token
+  non è accessibile al JavaScript della pagina. Le API accettano anche
+  `Authorization: Bearer` per client non browser.
+- Password con bcrypt; minimo 10 caratteri per i nuovi utenti.
+- **Rate limiting sul login** per IP e per username (contro brute force anche da
+  IP diversi). In memoria per processo; con `REDIS_URL` condiviso tra worker e,
+  se Redis non risponde, ripiega sulla memoria. Ogni login fallito finisce
+  nell'audit trail.
+- CORS solo verso origini esplicite; `*` viene rifiutato all'avvio.
+- Header di sicurezza (`X-Frame-Options`, `X-Content-Type-Options`,
+  `Referrer-Policy`, `Permissions-Policy`).
+- Lo storico chat di ARIA è visibile solo all'utente che l'ha creato.
+- Nessuno script di terze parti o di analytics nel frontend.
+
+## Test
+
+Servono le dipendenze di sviluppo e un MongoDB raggiungibile (di default
+`mongodb://localhost:27017`, modificabile con `TEST_MONGO_URL`):
 
 ```bash
-docker run -d -p 27017:27017 --name mongo mongo:7.0
+cd backend && pip install -r requirements-dev.txt
 ```
-
----
-
-## API Documentation
-
-When backend is running:
-- **Swagger UI**: http://localhost:8001/docs
-- **ReDoc**: http://localhost:8001/redoc
-
-### Key API Endpoints
-
-| Group | Endpoint | Method | Description |
-|-------|----------|--------|-------------|
-| Auth | `/api/auth/login` | POST | JWT authentication |
-| Auth | `/api/auth/register` | POST | User registration |
-| Agents | `/api/agents` | GET/POST | Agent CRUD |
-| Policies | `/api/policies` | GET/POST | Policy CRUD |
-| Audit | `/api/audit` | GET | Audit trail with filters |
-| Audit | `/api/audit/export/pdf` | GET | Export audit report PDF |
-| Audit | `/api/audit/export/csv` | GET | Export audit report CSV |
-| Compliance | `/api/compliance` | GET | Compliance standards |
-| Compliance | `/api/compliance/export/pdf` | GET | Export compliance report |
-| Dashboard | `/api/dashboard/stats` | GET | Dashboard KPIs |
-| Chat | `/api/chat` | POST | ARIA AI assistant |
-| Chat | `/api/chat/stream` | GET | ARIA SSE streaming |
-| SOX | `/api/sox/controls` | GET | SOX 404 controls |
-| SOX | `/api/sox/controls/{id}` | PATCH | Update control status |
-| SOX | `/api/sox/report` | GET | SOX report JSON |
-| SOX | `/api/sox/report/pdf` | GET | SOX report PDF |
-| SOX | `/api/sox/readiness-score` | GET | Audit Readiness Score |
-| Score | `/api/score/overview` | GET | Governance score + explainability |
-| Score | `/api/score/agents` | GET | All agent scores |
-| Score | `/api/score/agents/{id}` | GET | Single agent score |
-| Score | `/api/score/standards` | GET | Standard scores |
-| Score | `/api/score/history` | GET | Score snapshots |
-| Score | `/api/score/insights` | GET | Structured insights |
-| Policy Engine | `/api/policy-engine/conflicts` | GET | Detect policy conflicts |
-| Policy Engine | `/api/policy-engine/conflicts/{id}/resolve` | POST | Resolve conflict |
-| Policy Engine | `/api/policy-engine/scan-history` | GET | Scan history |
-
----
-
-## Project Structure
-
-```
-GOVERN.AI/
-├── backend/
-│   ├── server.py          # FastAPI app, middleware, routers
-│   ├── models.py          # Pydantic models + Enums (15 models)
-│   ├── database.py        # MongoDB connection + indexes
-│   ├── seed.py            # Enterprise demo data (banking scenario)
-│   ├── exporters.py       # PDF/CSV generation (ReportLab)
-│   ├── rate_limiter.py    # SlowAPI shared instance
-│   ├── services/          # Business logic
-│   │   └── compliance_engine.py  # Compliance Intelligence Engine (scoring)
-│   └── routes/            # 10 modular route files
-│       ├── auth.py        # JWT login/register/RBAC
-│       ├── agents.py      # AI Agent CRUD
-│       ├── policies.py    # Policy Engine CRUD
-│       ├── audit.py       # Audit Trail + Export
-│       ├── compliance.py  # Compliance standards + Export
-│       ├── dashboard.py   # Stats + KPIs
-│       ├── chat.py        # ARIA AI Assistant (SSE streaming)
-│       ├── sox_wizard.py  # SOX Section 404 Wizard + Readiness Score
-│       ├── policy_engine.py # Policy Conflict Detection Engine
-│       └── score.py       # Compliance Intelligence Engine API
-├── frontend/
-│   └── src/
-│       ├── contexts/      # Auth + Language (IT/EN)
-│       ├── pages/         # 12 pages (Landing to IntelligenceCenter)
-│       │   ├── LandingPage.js
-│       │   ├── LoginPage.js
-│       │   ├── DashboardLayout.js
-│       │   ├── OverviewPage.js      # KPI + 3 charts
-│       │   ├── AgentsPage.js
-│       │   ├── PoliciesPage.js
-│       │   ├── AuditPage.js
-│       │   ├── CompliancePage.js
-│       │   ├── AssistantPage.js     # ARIA with SSE streaming
-│       │   ├── SoxWizardPage.js     # SOX 404 controls + Readiness Score
-│       │   ├── PolicyEnginePage.js  # Conflict detection UI
-│       │   └── IntelligenceCenterPage.js # Intelligence Center (scoring)
-│       ├── components/    # CrudPage, Logo, EmptyState, SkeletonLoader, Shadcn UI
-│       └── locales/       # en.json, it.json (~130+ keys each)
-├── docker-compose.yml
-├── .env.example
-├── .github/workflows/ci.yml
-└── README.md
-```
-
----
-
-## Roles and Permissions
-
-| Role | Read | Write | Delete | Admin | Export |
-|------|------|-------|--------|-------|--------|
-| Admin | yes | yes | yes | yes | yes |
-| DPO | yes | yes | no | no | yes |
-| Auditor | yes | no | no | no | yes |
-| Viewer | yes | no | no | no | no |
-
----
-
-## Running Tests
 
 ```bash
-cd backend
-pytest tests/test_api.py -v
+pytest
 ```
 
-Expected: **50/50 tests passed**
+`conftest.py` avvia da solo un backend temporaneo su una porta libera, con un
+database `governai_test_<casuale>` che viene cancellato alla fine, segreti
+casuali e utenti/dati demo. I test coprono autenticazione e cookie di sessione,
+permessi dei quattro ruoli, rate limiting, CORS, controlli di configurazione,
+CRUD di agenti e policy, audit ed export, compliance, wizard SOX, motore dei
+conflitti e motore di scoring.
 
-Test coverage includes:
-- Authentication (login, register, token validation)
-- CRUD operations (agents, policies)
-- Audit trail (query, export)
-- Compliance standards (8 standards validation)
-- SOX 404 Wizard (controls, report, readiness score)
-- Policy Conflict Engine (detection, resolution, scan history)
-- Policy Guidance Engine (guidance endpoint, mandatory notes, audit log)
-- Compliance Intelligence Engine (overview, agents, standards, history, insights, conflicts integration)
-- Dashboard statistics
-- Chat API (ARIA assistant)
+I due test che chiamano davvero un LLM vengono **saltati** se mancano
+`OPENAI_API_KEY` / `PUBLICAI_API_KEY`, e il riepilogo lo segnala con un avviso
+esplicito.
 
----
+Per provare un server già avviato (mai uno di produzione: i test scrivono e
+cancellano dati) imposta `API_BASE_URL` e `TEST_PASSWORD` (la sua `DEMO_PASSWORD`,
+con `SEED_DEMO_USERS=true` e `SEED_DEMO_DATA=true`).
 
-## CI/CD
+### CI
 
-Every push to `main` or `develop` triggers the GitHub Actions pipeline:
+`.github/workflows/ci.yml` gira su ogni pull request verso `main` e su ogni push
+su `main`. Tutti i job sono bloccanti:
 
-| Job | What it verifies |
-|-----|------------------|
-| `backend-tests` | 50 pytest against live API + MongoDB |
-| `frontend-build` | `yarn build` completes without errors |
-| `security-scan` | bandit + safety on Python dependencies |
-| `docker-build` | `docker build` for backend + frontend images |
+| Job | Cosa verifica |
+|-----|---------------|
+| Backend tests | `pytest` contro MongoDB 7 |
+| Security scan | bandit (severità e confidenza medie o superiori), pip-audit sulle dipendenze runtime, nessun file `.env` committato |
+| Frontend build | `yarn build` con `CI=true` (anche i warning di lint fanno fallire) |
+| Docker compose smoke test | build delle immagini, avvio dello stack, health check attraverso il proxy del frontend |
 
-### GitHub Secrets Configuration
+Secret opzionali del repository: `OPENAI_API_KEY`, `PUBLICAI_API_KEY` (solo per
+eseguire i test LLM).
 
-To enable the full pipeline, configure this secret in your GitHub repository:
+## Deploy su Render (+ MongoDB Atlas)
 
-**Settings > Secrets and variables > Actions > New repository secret**
+Il file [`render.yaml`](render.yaml) definisce due servizi:
 
-| Secret | Value | Required |
-|--------|-------|----------|
-| `OPENAI_API_KEY` | Your OpenAI API key | Optional* |
+- `governai-api`: web service Docker (piano free, regione Frankfurt), health
+  check su `/api/health`, un worker;
+- `governai-web`: static site con rewrite di `/api/*` verso il backend, così il
+  browser parla solo con `governai-web.onrender.com` e il cookie di sessione
+  resta first-party.
 
-*If `OPENAI_API_KEY` is not configured, the backend-tests job will skip LLM-dependent tests. The pipeline will not fail.
+### 1. MongoDB Atlas
 
----
+1. Crea un cluster **M0** (gratuito), preferibilmente in una regione UE.
+2. **Database Access** → aggiungi un utente database con password (ruolo
+   "Read and write to any database"). Usa una password di sole lettere e cifre,
+   oppure codificala per URL.
+3. **Network Access** → aggiungi `0.0.0.0/0` (Render free non ha IP statici).
+4. **Connect → Drivers** → copia la connection string e completala con il nome
+   del database e `authSource=admin`:
 
-## Environment Variables Reference
+   ```
+   mongodb+srv://<utente>:<password>@<cluster>.mongodb.net/governai?retryWrites=true&w=majority&authSource=admin
+   ```
 
-| Variable | Required | Description |
-|----------|----------|-------------|
-| `MONGO_URL` | Yes | MongoDB connection string |
-| `DB_NAME` | Yes | Database name |
-| `OPENAI_API_KEY` | Yes | OpenAI API key (or any litellm-compatible provider) |
-| `LLM_MODEL` | No | LLM model identifier (default: `openai/gpt-4o`) |
-| `JWT_SECRET_KEY` | Yes | JWT signing secret (32+ chars) |
-| `ALLOWED_ORIGINS` | Yes | CORS allowed origins |
-| `REACT_APP_BACKEND_URL` | Yes | Backend URL for frontend |
+   Senza `/governai` e `&authSource=admin` Atlas rifiuta la connessione con
+   `bad auth`.
 
----
+### 2. Blueprint Render
 
-## Security
+1. Render → **New → Blueprint** → collega il repository e scegli il branch `main`.
+2. Render legge `render.yaml` e chiede i valori marcati `sync: false`:
+   - `MONGO_URL`: la connection string del passo 1;
+   - `ADMIN_EMAIL`, `ADMIN_PASSWORD`: primo amministratore (al primo avvio);
+   - `DEMO_PASSWORD`: lasciala vuota (`SEED_DEMO_USERS=false`);
+   - `OPENAI_API_KEY`, `PUBLICAI_API_KEY`, `REDIS_URL`: facoltative, vuote se non usate.
+3. `SECRET_KEY` la genera Render (`generateValue: true`); gli altri valori sono
+   già nel Blueprint: `ENVIRONMENT=production`, `DB_NAME=governai`,
+   `CORS_ORIGINS=https://governai-web.onrender.com`, `COOKIE_SECURE=true`,
+   `SEED_DEMO_USERS=false`, `SEED_DEMO_DATA=false`, `WEB_CONCURRENCY=1`;
+   per il frontend `REACT_APP_BACKEND_URL=https://governai-web.onrender.com`
+   (è l'URL del frontend, voluto per il rewrite) e `NODE_VERSION=20`.
+4. Avvia il deploy. Se Render assegna ai servizi un hostname diverso (nome già
+   occupato), aggiorna in `render.yaml` `CORS_ORIGINS`, `REACT_APP_BACKEND_URL`
+   e la destinazione del rewrite.
+5. Dopo il primo avvio riuscito, togli `ADMIN_PASSWORD` dalle variabili del
+   servizio `governai-api`.
 
-- JWT HS256 authentication with 8h token expiry
-- bcrypt password hashing
-- RBAC with 4 hierarchical roles
-- Rate limiting on all endpoints (SlowAPI)
-- CORS restricted to allowed origins
-- Security headers: X-Frame-Options, CSP, X-Content-Type-Options, Referrer-Policy
-- Input sanitization with Pydantic V2 + Enum validation
-- Regex injection prevention (re.escape)
-- LLM error masking (no stacktrace exposure)
+### 3. Verifica
 
----
+```bash
+curl -s https://governai-api.onrender.com/api/health
+```
 
-## Demo Data
+```bash
+curl -s https://governai-web.onrender.com/api/health
+```
 
-The platform ships with realistic enterprise banking demo data:
+Entrambe devono rispondere `{"status":"ok","database":"connected",...}`: la
+prima direttamente dal backend, la seconda attraverso il rewrite del frontend.
+Poi apri https://governai-web.onrender.com, accedi come admin e controlla che
+non compaia il banner dei dati demo.
 
-| Entity | Count | Details |
-|--------|-------|---------|
-| AI Agents | 14 | Including SOX Auditor, Dirigente Preposto, AML Monitor, Fraud Detection |
-| Policies | 20+ | Across all 8 regulatory standards with intentional conflicts |
-| Audit Logs | 150+ | 7 incident clusters + random distribution over 30 days |
-| Compliance Standards | 8 | With realistic progress percentages |
-| SOX Controls | 20 | 5 domains (Access Control, Change Mgmt, IT Ops, Data Integrity, Security) |
+Note sul piano free: il backend va in sospensione dopo un periodo di inattività
+e la prima richiesta successiva può impiegare decine di secondi; il rate
+limiting è in memoria (si azzera a ogni riavvio) a meno di impostare `REDIS_URL`.
 
----
+## API
 
-## Roadmap
+Con il backend avviato in sviluppo: http://localhost:8001/api/docs (Swagger).
+Gruppi principali:
 
-### Completed (MVP v3.0)
+| Gruppo | Endpoint |
+|--------|----------|
+| Auth | `POST /api/auth/login`, `POST /api/auth/logout`, `GET /api/auth/me`, `POST /api/auth/register` (admin) |
+| Agenti | `GET/POST /api/agents`, `GET/PUT/DELETE /api/agents/{id}` |
+| Policy | `GET/POST /api/policies`, `PUT/DELETE /api/policies/{id}` |
+| Conflitti | `GET /api/policy-engine/conflicts`, `GET .../{id}/guidance`, `POST .../{id}/resolve`, `GET /api/policy-engine/scan-history` |
+| Audit | `GET /api/audit`, `GET /api/audit/export/csv`, `GET /api/audit/export/pdf` |
+| Compliance | `GET /api/compliance`, `PUT /api/compliance/{id}`, `GET /api/compliance/export/pdf` |
+| Score | `GET /api/score/overview`, `/agents`, `/agents/{id}`, `/standards`, `/history`, `/insights` |
+| SOX 404 | `GET /api/sox/controls`, `PATCH /api/sox/controls/{id}`, `GET /api/sox/readiness-score`, `/report`, `/report/pdf` |
+| ARIA | `POST /api/chat`, `GET /api/chat/stream`, `GET /api/chat/history/{session_id}` |
+| Altro | `GET /api/health`, `GET /api/meta`, `GET /api/dashboard/stats`, `GET/POST /api/settings/ai-mode` |
 
-- Core platform (agents, policies, audit, compliance)
-- JWT authentication + RBAC (4 roles)
-- ARIA AI compliance assistant with SSE streaming
-- Rate limiting + security headers
-- Export PDF/CSV
-- Recharts analytics dashboard (3 charts)
-- Enterprise demo data (banking scenario)
-- Responsive UI with collapsible sidebar + mobile drawer
-- Bilingual IT/EN
-- Docker + docker-compose
-- CI/CD GitHub Actions (4/4 jobs green)
-- Portable LLM via litellm (any OpenAI-compatible provider)
-- SOX Foundation (standard + agent + 3 policies + audit cluster)
-- SOX Section 404 Wizard (20 controls, 5 domains, progress tracking)
-- Audit Readiness Score (risk-weighted scoring algorithm)
-- D.Lgs. 262/2005 (Italian financial reporting controls standard)
-- Policy Conflict Detection Engine (action conflicts, gaps, overlaps, redundancies)
-- Policy Guidance Engine (operational guidance, impact analysis, documented resolution)
-- **Compliance Intelligence Engine** (deterministic scoring for agents, standards, overview)
-- **Explainability Layer** (structured score explanations, methodology notes)
-- **Intelligence Center** (premium dashboard with score ring, rankings, insights)
-- **Score History & Momentum** (snapshot tracking, delta/trend per entity)
-- Landing page with real use cases (Banking, Healthcare, Legal)
-- Empty states + skeleton loaders
-- Dynamic page titles
+## Ruoli
 
-### Planned
+| Ruolo | Lettura | Crea/modifica | Elimina | Export | Gestione utenti e impostazioni AI |
+|-------|---------|---------------|---------|--------|-----------------------------------|
+| admin | sì | sì | sì | sì | sì |
+| dpo | sì | sì | no | sì | no |
+| auditor | sì | no (solo evidenze SOX) | no | sì | no |
+| viewer | sì | no | no | no | no |
 
-- Multi-tenancy
-- ServiceNow / SIEM / IAM connectors
-- WebSocket real-time monitoring
-- D.Lgs. 262 Wizard (dedicated workflow)
-- Auto-Fix Engine (automated conflict resolution)
-- Frontend unit tests (Jest + Testing Library)
+## Struttura
 
----
+```
+backend/
+  server.py            app FastAPI, health, CORS
+  config.py            configurazione da variabili d'ambiente e controlli all'avvio
+  routes/              endpoint (auth, agents, policies, audit, compliance, score, sox, chat, ...)
+  services/            motore di scoring
+  seed.py              catalogo di riferimento, primo admin, dati/utenti demo (dietro flag)
+  create_admin.py      creazione/reset di un amministratore
+  tests/               test API (avviati da conftest.py)
+frontend/
+  src/                 SPA React (pagine, contesti, traduzioni IT/EN)
+  nginx.conf           configurazione nginx per docker compose
+docker-compose.yml     stack locale completo
+render.yaml            Blueprint Render
+.env.example           tutte le variabili, senza valori reali
+```
 
-## License
+I documenti nella radice (manuali, overview tecnica, materiali per investitori,
+report delle iterazioni precedenti) sono materiale storico del progetto: per
+installazione, configurazione e deploy fa fede questo README.
 
-**MIT License** — Copyright 2026 ANTHERA Systems
+## Licenza
 
-Built with precision in Italy.
-Designed for European AI sovereignty.
-
-**antherasystems.com**
+[MIT](LICENSE) — Copyright (c) 2026 ANTHERA Systems.

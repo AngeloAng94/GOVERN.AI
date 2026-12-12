@@ -7,16 +7,15 @@ import pytest
 import httpx
 import os
 import time
-from dotenv import load_dotenv
 
-load_dotenv()
-
-API_URL = os.environ.get('REACT_APP_BACKEND_URL', 'https://pdf-redesign-12.preview.emergentagent.com')
+# Set by conftest.py (throw-away server) or by the caller (external server).
+API_URL = os.environ["API_BASE_URL"].rstrip("/")
 BASE = f"{API_URL}/api"
 
-# Test credentials
-TEST_USER = "admin"
-TEST_PASS = "AdminGovern2026!"
+# Demo accounts are seeded with SEED_DEMO_USERS=true; their password is the
+# server's DEMO_PASSWORD (random per run when conftest starts the server).
+TEST_USER = "demo-admin"
+TEST_PASS = os.environ["TEST_PASSWORD"]
 
 # Shared token cache to avoid rate limiting
 _token_cache = {"token": None, "expires": 0}
@@ -353,11 +352,11 @@ class TestChat:
     def test_chat_message(self):
         """Test sending a chat message to ARIA (Performance / GPT-4o path).
 
-        Richiede una LLM key valida (OPENAI_API_KEY oppure EMERGENT_LLM_KEY).
-        Se nessuna e' presente, lo skip e' VISIBILE nel report finale.
+        Requires OPENAI_API_KEY (in the environment of both pytest and the server).
+        Without it the skip is VISIBLE in the final report.
         """
-        if not (os.environ.get("OPENAI_API_KEY") or os.environ.get("EMERGENT_LLM_KEY")):
-            pytest.skip("No LLM key set (OPENAI_API_KEY / EMERGENT_LLM_KEY): Performance/GPT-4o path NOT exercised")
+        if not os.environ.get("OPENAI_API_KEY"):
+            pytest.skip("OPENAI_API_KEY not set: Performance/GPT-4o path NOT exercised")
         resp = self.client.post(f"{BASE}/chat", json={"message": "Hello ARIA", "session_id": "test-session"}, headers=self.headers)
         assert resp.status_code == 200
         data = resp.json()
@@ -423,21 +422,76 @@ class TestSecurityHeaders:
         assert "camera=()" in resp.headers.get("Permissions-Policy", "")
 
 
+def _login(client, username):
+    resp = client.post(f"{BASE}/auth/login", json={"username": username, "password": TEST_PASS})
+    assert resp.status_code == 200, f"login {username}: {resp.status_code} {resp.text}"
+    return {"Authorization": f"Bearer {resp.json()['token']}"}
+
+
 class TestRoleBasedAccess:
-    """Role-based access control tests"""
-    
+    """RBAC end-to-end with one seeded demo account per role."""
+
+    _headers = {}
+
     @pytest.fixture(autouse=True)
     def setup(self):
         self.client = httpx.Client(timeout=30)
+        if not TestRoleBasedAccess._headers:
+            for role in ("admin", "dpo", "auditor", "viewer"):
+                TestRoleBasedAccess._headers[role] = _login(self.client, f"demo-{role}")
+        # Logins set the session cookie on this client: drop it so each test
+        # authenticates only through the explicit Bearer header it passes.
+        self.client.cookies.clear()
+        self.h = TestRoleBasedAccess._headers
         yield
         self.client.close()
-    
-    def test_viewer_cannot_create_agent(self):
-        """Test that viewer role cannot create agents"""
-        # This test assumes a viewer user exists. If not, it will be skipped.
-        # For now, test that unauthenticated requests are blocked
-        resp = self.client.post(f"{BASE}/agents", json={"name": "Test", "description": "Test"})
+
+    def _agent(self, name):
+        return {"name": name, "description": "RBAC test", "model_type": "test", "risk_level": "low", "status": "active"}
+
+    def test_unauthenticated_is_rejected(self):
+        resp = self.client.post(f"{BASE}/agents", json=self._agent("x"))
         assert resp.status_code == 401
+        assert self.client.get(f"{BASE}/agents").status_code == 401
+
+    def test_every_role_can_read(self):
+        for role, headers in self.h.items():
+            assert self.client.get(f"{BASE}/agents", headers=headers).status_code == 200, role
+            me = self.client.get(f"{BASE}/auth/me", headers=headers).json()
+            assert me["role"] == role
+
+    def test_viewer_and_auditor_cannot_write(self):
+        for role in ("viewer", "auditor"):
+            resp = self.client.post(f"{BASE}/agents", json=self._agent(f"RBAC {role}"), headers=self.h[role])
+            assert resp.status_code == 403, role
+
+    def test_dpo_can_create_but_not_delete(self):
+        resp = self.client.post(f"{BASE}/agents", json=self._agent("RBAC dpo"), headers=self.h["dpo"])
+        assert resp.status_code == 201
+        agent_id = resp.json()["id"]
+        assert self.client.delete(f"{BASE}/agents/{agent_id}", headers=self.h["dpo"]).status_code == 403
+        assert self.client.delete(f"{BASE}/agents/{agent_id}", headers=self.h["admin"]).status_code == 200
+
+    def test_export_requires_auditor(self):
+        assert self.client.get(f"{BASE}/audit/export/csv", headers=self.h["viewer"]).status_code == 403
+        resp = self.client.get(f"{BASE}/audit/export/csv", headers=self.h["auditor"])
+        assert resp.status_code == 200
+        assert "text/csv" in resp.headers.get("content-type", "")
+
+    def test_only_admin_registers_users(self):
+        new_user = {"username": "rbac-new-user", "email": "rbac-new@example.com",
+                    "password": "a-long-enough-password", "role": "viewer"}
+        assert self.client.post(f"{BASE}/auth/register", json=new_user, headers=self.h["dpo"]).status_code == 403
+        resp = self.client.post(f"{BASE}/auth/register", json=new_user, headers=self.h["admin"])
+        assert resp.status_code in (200, 409)
+
+    def test_register_rejects_short_password(self):
+        weak = {"username": "rbac-weak", "email": "weak@example.com", "password": "short", "role": "viewer"}
+        assert self.client.post(f"{BASE}/auth/register", json=weak, headers=self.h["admin"]).status_code == 422
+
+    def test_only_admin_toggles_ai_mode(self):
+        resp = self.client.post(f"{BASE}/settings/ai-mode", json={"sovereign_mode": False}, headers=self.h["dpo"])
+        assert resp.status_code == 403
 
 
 class TestSoxWizard:
@@ -824,3 +878,23 @@ class TestScoreEngine:
 
 if __name__ == "__main__":
     pytest.main([__file__, "-v", "--tb=short"])
+
+
+class TestComplianceSelfAssessment:
+    """DPO/admin update the self-declared status of a standard; others cannot."""
+
+    def test_update_rules(self):
+        with httpx.Client(timeout=30) as client:
+            dpo = _login(client, "demo-dpo")
+            viewer = _login(client, "demo-viewer")
+            client.cookies.clear()
+            std = client.get(f"{BASE}/compliance", headers=dpo).json()[0]
+            url = f"{BASE}/compliance/{std['id']}"
+            assert client.put(url, json={"progress": 10}, headers=viewer).status_code == 403
+            too_many = {"requirements_met": std["requirements_total"] + 1}
+            assert client.put(url, json=too_many, headers=dpo).status_code == 422
+            assert client.put(url, json={"status": "certified"}, headers=dpo).status_code == 422
+            resp = client.put(url, json={"status": "not_assessed", "progress": 0, "requirements_met": 0}, headers=dpo)
+            assert resp.status_code == 200
+            assert resp.json()["status"] == "not_assessed"
+            assert resp.json()["progress"] == 0

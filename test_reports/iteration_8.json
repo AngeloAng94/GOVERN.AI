@@ -59,7 +59,7 @@
 
   "test_credentials": {
     "username": "admin",
-    "password": "AdminGovern2026!"
+    "password": "<redacted: see ADMIN_PASSWORD>"
   },
 
   "seed_data_creation": "No new seed data created for E5. Uses existing conflicts from E4 seed data.",

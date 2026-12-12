@@ -2,9 +2,16 @@
 .env.*
 __pycache__
 *.pyc
+.pytest_cache
 .git
 .gitignore
 tests/
+conftest.py
+pytest.ini
+requirements-dev.txt
 *.md
-.emergent/
-.vscode/
+# Document generators (not used at runtime)
+build_all_pdfs.py
+generate_*.py
+pdf_md_renderer.py
+pdf_theme.py

@@ -1,20 +1,21 @@
 from motor.motor_asyncio import AsyncIOMotorClient
-from dotenv import load_dotenv
-from pathlib import Path
-import os
 import logging
 import pymongo
 
-ROOT_DIR = Path(__file__).parent
-load_dotenv(ROOT_DIR / '.env')
+import config
 
 logger = logging.getLogger(__name__)
 
-MONGO_URL = os.environ.get('MONGO_URL')
-if not MONGO_URL:
-    raise RuntimeError("MONGO_URL environment variable is required")
-client = AsyncIOMotorClient(MONGO_URL)
-db = client[os.environ['DB_NAME']]
+if not config.MONGO_URL:
+    raise config.ConfigError("MONGO_URL environment variable is required")
+# Small pool + bounded server selection: the backend must fit in 512 MB and
+# fail fast (health check -> 503) when the database is unreachable.
+client = AsyncIOMotorClient(
+    config.MONGO_URL,
+    maxPoolSize=config.env_int("MONGO_MAX_POOL_SIZE", 10),
+    serverSelectionTimeoutMS=config.env_int("MONGO_TIMEOUT_MS", 5000),
+)
+db = client[config.DB_NAME]
 
 
 async def create_indexes():
@@ -41,6 +42,7 @@ async def create_indexes():
     await db.resolved_conflicts.create_index([("resolved_at", pymongo.DESCENDING)], background=True)
     await db.score_history.create_index([("timestamp", pymongo.DESCENDING)], background=True)
     await db.score_history.create_index("entity_type", background=True)
+    await db.app_meta.create_index("key", unique=True, background=True)
     logger.info("All indexes created")
 
 

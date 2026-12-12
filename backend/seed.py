@@ -1,11 +1,21 @@
+"""
+Database seeding.
+
+- Reference catalogue (always): the 8 regulatory standards tracked by the
+  platform and the 20 SOX 404 control templates, with NO progress recorded
+  (status "not_assessed" / "not_started", 0%).
+- First administrator (when ADMIN_PASSWORD is set).
+- Demo accounts (SEED_DEMO_USERS=true) and demo business data with
+  illustrative percentages (SEED_DEMO_DATA=true). Both are off by default.
+"""
 import random
 import uuid
-import os
-import secrets
 import logging
 from datetime import datetime, timezone, timedelta
-from passlib.context import CryptContext
 
+import bcrypt
+
+import config
 from database import db
 from models import (
     Agent, AgentCreate, Policy, PolicyCreate, AuditLog, ComplianceStandard,
@@ -15,48 +25,79 @@ from models import (
 )
 
 logger = logging.getLogger(__name__)
-pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
+
+
+DEMO_USERS = [
+    # username, role, full name
+    ("demo-admin", "admin", "Demo Administrator"),
+    ("demo-dpo", "dpo", "Demo Data Protection Officer"),
+    ("demo-auditor", "auditor", "Demo Auditor"),
+    ("demo-viewer", "viewer", "Demo Viewer"),
+]
+
+
+def _hash(password: str) -> str:
+    return bcrypt.hashpw(password.encode("utf-8"), bcrypt.gensalt()).decode("utf-8")
+
+
+async def _create_user(username: str, email: str, password: str, role: str, full_name: str, demo: bool) -> bool:
+    if await db.users.find_one({"username": username}):
+        return False
+    await db.users.insert_one({
+        "id": str(uuid.uuid4()),
+        "username": username,
+        "email": email,
+        "password_hash": _hash(password),
+        "role": role,
+        "full_name": full_name,
+        "demo": demo,
+        "created_at": datetime.now(timezone.utc).isoformat(),
+    })
+    return True
 
 
 async def seed_admin():
-    existing = await db.users.find_one({"username": "admin"})
-    if existing:
+    """Create the first administrator from ADMIN_* env vars, if not present.
+
+    Nothing is generated or printed: without ADMIN_PASSWORD no admin is created
+    and the README explains how to create one. The password is never logged.
+    """
+    if not config.ADMIN_PASSWORD:
         return
-
-    # Secure demo credentials: use ADMIN_PASSWORD if provided, otherwise
-    # generate a cryptographically strong random password at first boot.
-    # The plaintext is printed once to the console and never stored in the repo.
-    password = os.environ.get("ADMIN_PASSWORD")
-    generated = False
-    if not password:
-        password = secrets.token_urlsafe(16)
-        generated = True
-
-    admin = {
-        "id": str(uuid.uuid4()),
-        "username": "admin",
-        "email": "admin@govern.ai",
-        "password_hash": pwd_context.hash(password),
-        "role": "admin",
-        "full_name": "System Administrator",
-        "created_at": datetime.now(timezone.utc).isoformat()
-    }
-    await db.users.insert_one(admin)
-
-    source = "generated (random)" if generated else "ADMIN_PASSWORD env var"
-    banner = (
-        "\n" + "=" * 70 + "\n"
-        "  GOVERN.AI \u2014 DEMO ADMIN CREDENTIALS (printed once, first boot only)\n"
-        "  username: admin\n"
-        f"  password: {password}\n"
-        f"  source:   {source}\n"
-        "  Store this securely \u2014 it is NOT saved in plaintext in the repository.\n"
-        + "=" * 70
+    created = await _create_user(
+        config.ADMIN_USERNAME, config.ADMIN_EMAIL, config.ADMIN_PASSWORD,
+        "admin", "Administrator", demo=False,
     )
-    logger.warning(banner)
+    if created:
+        logger.info("Administrator '%s' created from ADMIN_PASSWORD. You can now unset ADMIN_PASSWORD.",
+                    config.ADMIN_USERNAME)
 
 
-async def seed_compliance_standards():
+async def seed_demo_users():
+    """One demo account per role, all with DEMO_PASSWORD. Only with SEED_DEMO_USERS=true."""
+    created = []
+    for username, role, full_name in DEMO_USERS:
+        if await _create_user(username, f"{username}@demo.invalid", config.DEMO_PASSWORD,
+                              role, full_name, demo=True):
+            created.append(username)
+    if created:
+        logger.warning("Demo accounts created (SEED_DEMO_USERS=true): %s", ", ".join(created))
+
+
+async def mark_demo_data():
+    await db.app_meta.update_one(
+        {"key": "demo_data"},
+        {"$set": {"key": "demo_data", "value": True,
+                  "seeded_at": datetime.now(timezone.utc).isoformat()}},
+        upsert=True,
+    )
+
+
+async def has_demo_data() -> bool:
+    return bool(await db.app_meta.find_one({"key": "demo_data", "value": True}))
+
+
+async def seed_compliance_standards(demo: bool):
     count = await db.compliance_standards.count_documents({})
     if count == 0:
         now = datetime.now(timezone.utc)
@@ -159,8 +200,15 @@ async def seed_compliance_standards():
             ),
         ]
         for s in standards:
-            await db.compliance_standards.insert_one(s.model_dump())
-        logger.info("Seeded compliance standards (8 standards)")
+            doc = s.model_dump()
+            if demo:
+                doc["demo"] = True
+            else:
+                # Reference catalogue only: no assessment has been made yet.
+                doc.update(status="not_assessed", progress=0, requirements_met=0,
+                           last_assessment="", next_review="")
+            await db.compliance_standards.insert_one(doc)
+        logger.info("Seeded compliance standards catalogue (8 standards, demo values=%s)", demo)
 
 
 async def seed_sample_data():
@@ -326,7 +374,7 @@ async def seed_sample_data():
         
         for a in agents:
             agent_obj = Agent(**a.model_dump())
-            await db.agents.insert_one(agent_obj.model_dump())
+            await db.agents.insert_one({**agent_obj.model_dump(), "demo": True})
         
         # 15 Enterprise Policies
         policies = [
@@ -563,7 +611,7 @@ async def seed_sample_data():
         
         for p in policies:
             policy_obj = Policy(**p.model_dump())
-            await db.policies.insert_one(policy_obj.model_dump())
+            await db.policies.insert_one({**policy_obj.model_dump(), "demo": True})
 
         # Assign some policies to agents for Policy Engine demo
         all_agents = await db.agents.find({}, {"_id": 0, "id": 1, "name": 1}).to_list(20)
@@ -869,12 +917,12 @@ async def seed_sample_data():
         
         # Insert all audit logs
         for log in audit_logs:
-            await db.audit_logs.insert_one(log.model_dump())
+            await db.audit_logs.insert_one({**log.model_dump(), "demo": True})
         
         logger.info(f"Seeded enterprise data: 14 agents, 20 policies, {len(audit_logs)} audit logs")
 
 
-async def seed_sox_controls():
+async def seed_sox_controls(demo: bool):
     count = await db.sox_controls.count_documents({})
     if count == 0:
         now = datetime.now(timezone.utc)
@@ -998,12 +1046,28 @@ async def seed_sox_controls():
         ]
 
         for c in controls:
-            await db.sox_controls.insert_one(c.model_dump())
-        logger.info("Seeded SOX 404 controls (20 controls, 5 domains)")
+            doc = c.model_dump()
+            if demo:
+                doc["demo"] = True
+            else:
+                # Control templates only: nothing tested, no evidence, no owner.
+                doc.update(status="not_started", evidence="", assignee="", completed_date="")
+            await db.sox_controls.insert_one(doc)
+        logger.info("Seeded SOX 404 control templates (20 controls, 5 domains, demo values=%s)", demo)
 
 
 async def seed_database():
     await seed_admin()
-    await seed_compliance_standards()
-    await seed_sample_data()
-    await seed_sox_controls()
+    if config.SEED_DEMO_USERS:
+        await seed_demo_users()
+    demo = config.SEED_DEMO_DATA
+    await seed_compliance_standards(demo)
+    await seed_sox_controls(demo)
+    if demo:
+        await seed_sample_data()
+        await mark_demo_data()
+    if not await db.users.find_one({"role": "admin"}):
+        logger.warning(
+            "No administrator exists. Set ADMIN_PASSWORD (and optionally ADMIN_USERNAME, "
+            "ADMIN_EMAIL) and restart, or run `python create_admin.py` in backend/."
+        )

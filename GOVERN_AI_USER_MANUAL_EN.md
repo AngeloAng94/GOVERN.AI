@@ -5,6 +5,8 @@
 **Author**: ANTHERA Systems
 **Audience**: Compliance Manager, DPO, CISO, AI Engineer, DevOps, Solution Architect
 
+> **Note (December 2026).** For installation, configuration, environment variables, first admin user, tests and deployment, the **README.md** of the repository is authoritative; Part 2-3 of this manual may describe the earlier demo setup. Variables were renamed (`SECRET_KEY`, `CORS_ORIGINS`), demo users/data are created only with `SEED_DEMO_USERS` / `SEED_DEMO_DATA`, the session is an httpOnly cookie. Scores are a heuristic indicator, not a certification; compliance progress is self-declared; there are no integrations with external systems and no real-time monitoring.
+
 ---
 
 # Table of Contents
@@ -59,7 +61,7 @@ It allows you to:
 - **Quantify** compliance posture with a deterministic score (0-100)
 - **Guide** Compliance Officers through SOX 404 wizards
 - **Trace** every AI action in an explainable audit trail
-- **Monitor** real-time 8 international standards
+- **Track** the self-declared progress on 8 international standards
 - **Export** PDF/CSV reports ready for regulators and audits
 
 ### Target personas
@@ -85,8 +87,8 @@ It allows you to:
 
 ### Demo credentials
 
-- **Username**: `admin`
-- **Password**: `<set via ADMIN_PASSWORD>`
+- No default credentials. The first administrator is created from `ADMIN_PASSWORD` (see README).
+- Demo instances: `demo-admin`, `demo-dpo`, `demo-auditor`, `demo-viewer` with `DEMO_PASSWORD`, only if `SEED_DEMO_USERS=true`.
 
 > In production change these credentials immediately. See section 21 — Security.
 
@@ -373,7 +375,7 @@ ARIA is an AI advisor expert in the 8 regulations tracked by the platform. It an
 
 ### v3.0 contextualization
 
-ARIA knows in real-time:
+ARIA knows (from its system prompt):
 - The current governance score
 - Open policy conflicts
 - SOX control gaps
@@ -743,7 +745,7 @@ cp .env.example frontend/.env
 docker-compose up --build
 ```
 
-Open `http://localhost:3000`. Credentials: `admin / <ADMIN_PASSWORD>`.
+Open `http://localhost:3000` and sign in with the administrator created from `ADMIN_PASSWORD`.
 
 ### Started services
 
@@ -765,8 +767,8 @@ Open `http://localhost:3000`. Credentials: `admin / <ADMIN_PASSWORD>`.
 | `DB_NAME` | Yes | Database name |
 | `OPENAI_API_KEY` | Yes | LLM API key (or litellm equivalent) |
 | `LLM_MODEL` | No | Default `openai/gpt-4o` |
-| `JWT_SECRET_KEY` | Yes | String >=32 chars |
-| `ALLOWED_ORIGINS` | Yes | CSV of authorized origins |
+| `SECRET_KEY` | Yes | String >=32 chars (legacy name `JWT_SECRET_KEY`) |
+| `CORS_ORIGINS` | No | CSV of authorized origins, `*` refused (legacy name `ALLOWED_ORIGINS`) |
 
 ### Frontend (`frontend/.env`)
 
@@ -842,7 +844,7 @@ server {
 - TLS via Let's Encrypt
 - WAF (Cloudflare, AWS WAF)
 - Managed MongoDB (Atlas)
-- Periodic secret rotation for `JWT_SECRET_KEY`
+- Periodic secret rotation for `SECRET_KEY`
 - Daily backups (see section 27)
 
 ---
@@ -897,12 +899,12 @@ The `.github/workflows/ci.yml` workflow runs 4 parallel jobs on every push to `m
 
 | Symptom | Probable cause | Solution |
 |---------|---------------|----------|
-| Login doesn't work | JWT_SECRET_KEY missing | Set variable and restart |
+| Backend does not start | SECRET_KEY missing or shorter than 32 chars | Set variable and restart |
 | ARIA doesn't respond | Invalid OPENAI_API_KEY | Check key, verify balance |
 | Conflicts not detected | Policy without `regulation` | Fill regulation field |
 | PDF not generated | Missing font in ReportLab | Verify installed fonts |
 | 504 backend | Slow MongoDB | Increase `pool_size`, check indices |
-| CORS error | Missing `ALLOWED_ORIGINS` | Add frontend URL |
+| CORS error | Missing `CORS_ORIGINS` | Add frontend URL |
 | Blank frontend | Wrong `REACT_APP_BACKEND_URL` | Check `.env` |
 
 ### Useful logs
@@ -923,7 +925,7 @@ tail -n 100 /var/log/supervisor/backend.*.log
 
 | Role | Username | Password |
 |------|----------|----------|
-| Admin | `admin` | `<set via ADMIN_PASSWORD>` |
+| Admin | `admin` (or `ADMIN_USERNAME`) | value of `ADMIN_PASSWORD` at first boot |
 
 > Change immediately in production.
 

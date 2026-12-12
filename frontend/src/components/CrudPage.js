@@ -1,5 +1,6 @@
-import React, { useEffect, useState, useMemo } from "react";
+import React, { useEffect, useState, useMemo, useCallback } from "react";
 import { useLanguage } from "@/contexts/LanguageContext";
+import { useAuth } from "@/contexts/AuthContext";
 import { Plus, Pencil, Trash2 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -13,7 +14,7 @@ import axios from "axios";
 import EmptyState from "@/components/EmptyState";
 import SkeletonLoader from "@/components/SkeletonLoader";
 
-const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
+import { API } from "@/lib/api";
 
 /**
  * CrudPage - Generic CRUD component for Agents and Policies
@@ -46,6 +47,7 @@ export default function CrudPage({
   emptyStateProps,
 }) {
   const { t } = useLanguage();
+  const canWrite = useRoleAtLeast("dpo");
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
   const [open, setOpen] = useState(false);
@@ -64,15 +66,15 @@ export default function CrudPage({
     setArrayInputs(initArrayInputs);
   }, [fields]);
 
-  const fetchItems = () => {
+  const fetchItems = useCallback(() => {
     setLoading(true);
     axios.get(`${API}/${entityName}`)
       .then(res => setItems(res.data))
       .catch(console.error)
       .finally(() => setLoading(false));
-  };
+  }, [entityName]);
 
-  useEffect(() => { fetchItems(); }, [entityName]);
+  useEffect(() => { fetchItems(); }, [fetchItems]);
 
   const openCreate = () => {
     setEditing(null);
@@ -240,14 +242,16 @@ export default function CrudPage({
           </h1>
           <p className="text-sm text-slate-500 mt-1">{t(subtitleKey)}</p>
         </div>
-        <Button
-          onClick={openCreate}
-          className="bg-blue-600 hover:bg-blue-500 text-white shadow-[0_0_15px_rgba(59,130,246,0.3)] rounded-sm gap-2"
-          data-testid={`new-${testIdPrefix}-btn`}
-        >
-          <Plus className="w-4 h-4" />
-          {t(newButtonKey)}
-        </Button>
+        {canWrite && (
+          <Button
+            onClick={openCreate}
+            className="bg-blue-600 hover:bg-blue-500 text-white shadow-[0_0_15px_rgba(59,130,246,0.3)] rounded-sm gap-2"
+            data-testid={`new-${testIdPrefix}-btn`}
+          >
+            <Plus className="w-4 h-4" />
+            {t(newButtonKey)}
+          </Button>
+        )}
       </div>
 
       {loading ? (
@@ -258,7 +262,7 @@ export default function CrudPage({
             icon={emptyStateProps.icon}
             title={emptyStateProps.title}
             subtitle={emptyStateProps.subtitle}
-            action={emptyStateProps.action ? { label: emptyStateProps.action, onClick: openCreate } : undefined}
+            action={emptyStateProps.action && canWrite ? { label: emptyStateProps.action, onClick: openCreate } : undefined}
           />
         ) : (
           <Card className="bg-slate-900/40 border-slate-800 rounded-sm">
@@ -327,8 +331,19 @@ export default function CrudPage({
 }
 
 // Export helper components for card rendering
+// Mirrors the backend RBAC (admin > dpo > auditor > viewer) to hide actions
+// the user cannot perform. The backend still enforces every permission.
+const ROLE_LEVEL = { admin: 4, dpo: 3, auditor: 2, viewer: 1 };
+export const useRoleAtLeast = (role) => {
+  const { user } = useAuth();
+  return (ROLE_LEVEL[user?.role] || 0) >= ROLE_LEVEL[role];
+};
+
 export const CrudCardActions = ({ onEdit, onDelete, testIdPrefix, itemId }) => {
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const canWrite = useRoleAtLeast("dpo");
+  const canDelete = useRoleAtLeast("admin");
+  if (!canWrite) return null;
   return (
     <>
       <div className="flex gap-1">
@@ -341,15 +356,17 @@ export const CrudCardActions = ({ onEdit, onDelete, testIdPrefix, itemId }) => {
         >
           <Pencil className="h-3.5 w-3.5" />
         </Button>
-        <Button
-          variant="ghost"
-          size="icon"
-          className="h-7 w-7 text-slate-400 hover:text-red-400 hover:bg-red-950/30"
-          onClick={() => setConfirmOpen(true)}
-          data-testid={`delete-${testIdPrefix}-${itemId}`}
-        >
-          <Trash2 className="h-3.5 w-3.5" />
-        </Button>
+        {canDelete && (
+          <Button
+            variant="ghost"
+            size="icon"
+            className="h-7 w-7 text-slate-400 hover:text-red-400 hover:bg-red-950/30"
+            onClick={() => setConfirmOpen(true)}
+            data-testid={`delete-${testIdPrefix}-${itemId}`}
+          >
+            <Trash2 className="h-3.5 w-3.5" />
+          </Button>
+        )}
       </div>
 
       <Dialog open={confirmOpen} onOpenChange={setConfirmOpen}>

@@ -8,7 +8,7 @@ import { toast } from "sonner";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 
-const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
+import { API } from "@/lib/api";
 const MAX_CHARS = 2000;
 
 export default function AssistantPage() {
@@ -41,18 +41,17 @@ export default function AssistantPage() {
     setIsStreaming(true);
     setStreamingMessage("");
 
-    const token = localStorage.getItem("govern_token");
+    // Authenticated by the session cookie (no token in the URL).
     const params = new URLSearchParams({
       message: userMsg,
       session_id: sessionId,
-      token: token
     });
 
     const url = `${API}/chat/stream?${params}`;
 
     if (eventSourceRef.current) eventSourceRef.current.close();
 
-    eventSourceRef.current = new EventSource(url);
+    eventSourceRef.current = new EventSource(url, { withCredentials: true });
     let fullResponse = "";
 
     eventSourceRef.current.onmessage = (event) => {

@@ -20,7 +20,7 @@ import axios from "axios";
 import SkeletonLoader from "@/components/SkeletonLoader";
 import EmptyState from "@/components/EmptyState";
 
-const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
+import { API } from "@/lib/api";
 
 const severityConfig = {
   critical: { color: "text-red-400", bg: "bg-red-950/30 text-red-400 border-red-900/50" },

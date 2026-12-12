@@ -17,7 +17,7 @@ import { toast } from "sonner";
 import axios from "axios";
 import SkeletonLoader from "@/components/SkeletonLoader";
 
-const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
+import { API } from "@/lib/api";
 
 const domainIcons = {
   "Access Control": Lock,

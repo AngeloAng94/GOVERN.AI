@@ -1,7 +1,7 @@
 import React from "react";
 import { useNavigate } from "react-router-dom";
 import { useLanguage } from "@/contexts/LanguageContext";
-import { Activity, FileText, Link2, AlertTriangle, MessageSquare, Building2, Landmark, Heart, Zap, Phone, ChevronRight, Globe, Shield, CheckCircle2, Scale } from "lucide-react";
+import { Activity, FileText, FileDown, AlertTriangle, MessageSquare, Building2, Landmark, Heart, Zap, Phone, ChevronRight, Globe, Shield, CheckCircle2, Scale } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import Logo from "@/components/Logo";
 
@@ -9,7 +9,7 @@ const features = [
   { key: "policy", icon: Shield, color: "text-blue-400", border: "border-blue-500/30", bg: "bg-blue-500/10", span: "col-span-2" },
   { key: "audit", icon: Activity, color: "text-amber-400", border: "border-amber-500/30", bg: "bg-amber-500/10", span: "col-span-1" },
   { key: "compliance", icon: FileText, color: "text-emerald-400", border: "border-emerald-500/30", bg: "bg-emerald-500/10", span: "col-span-1" },
-  { key: "integration", icon: Link2, color: "text-violet-400", border: "border-violet-500/30", bg: "bg-violet-500/10", span: "col-span-1" },
+  { key: "export", icon: FileDown, color: "text-violet-400", border: "border-violet-500/30", bg: "bg-violet-500/10", span: "col-span-1" },
   { key: "risk", icon: AlertTriangle, color: "text-red-400", border: "border-red-500/30", bg: "bg-red-500/10", span: "col-span-1" },
   { key: "ai", icon: MessageSquare, color: "text-cyan-400", border: "border-cyan-500/30", bg: "bg-cyan-500/10", span: "col-span-2" },
 ];
@@ -93,10 +93,10 @@ export default function LandingPage() {
           {/* Stats bar */}
           <div className="mt-20 grid grid-cols-2 md:grid-cols-4 gap-6 animate-fade-up animate-delay-500">
             {[
-              { value: "99.9%", label: "Uptime SLA" },
-              { value: "< 50ms", label: "Policy Evaluation" },
-              { value: "8", label: lang === "it" ? "Normative Coperte" : "Regulations Covered" },
-              { value: "100%", label: lang === "it" ? "Tracciabilita Audit" : "Audit Traceability" },
+              { value: "8", label: lang === "it" ? "Normative tracciate" : "Frameworks tracked" },
+              { value: "4", label: lang === "it" ? "Ruoli RBAC" : "RBAC roles" },
+              { value: "PDF/CSV", label: lang === "it" ? "Export per auditor" : "Auditor exports" },
+              { value: "IT/EN", label: lang === "it" ? "Interfaccia bilingue" : "Bilingual UI" },
             ].map((stat, i) => (
               <div key={i} className="glass-card rounded-sm p-5 text-center">
                 <div className="font-['Space_Grotesk'] text-2xl font-bold text-white">{stat.value}</div>
@@ -139,9 +139,9 @@ export default function LandingPage() {
           <div className="flex flex-col md:flex-row items-center justify-center gap-8 md:gap-0">
             {[
               { value: "8", label: t("stats_standards") },
-              { value: "150+", label: t("stats_audit") },
+              { value: "20", label: t("stats_audit") },
               { value: "4", label: t("stats_rbac") },
-              { value: "22/22", label: t("stats_tests") },
+              { value: "2", label: t("stats_tests") },
             ].map((stat, i) => (
               <React.Fragment key={i}>
                 {i > 0 && <div className="hidden md:block w-px h-16 bg-slate-700 mx-10" />}
@@ -284,8 +284,8 @@ export default function LandingPage() {
               </h2>
               <p className="text-base md:text-lg text-slate-400 max-w-lg mx-auto mb-8">
                 {lang === "it"
-                  ? "Inizia a controllare, monitorare e garantire la compliance dei tuoi sistemi AI oggi."
-                  : "Start controlling, monitoring and ensuring compliance of your AI systems today."}
+                  ? "Inizia a censire, documentare e tenere traccia della governance dei tuoi sistemi AI."
+                  : "Start inventorying, documenting and tracking the governance of your AI systems."}
               </p>
               <Button
                 onClick={() => navigate("/dashboard")}

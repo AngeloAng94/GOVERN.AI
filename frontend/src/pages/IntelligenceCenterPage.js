@@ -14,7 +14,7 @@ import { toast } from "sonner";
 import axios from "axios";
 import SkeletonLoader from "@/components/SkeletonLoader";
 
-const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
+import { API } from "@/lib/api";
 
 const BAND_CONFIG = {
   excellent: { color: "text-emerald-400", bg: "bg-emerald-500/10", border: "border-emerald-900/40", ring: "#22c55e" },
@@ -90,6 +90,7 @@ export default function IntelligenceCenterPage() {
           {t("ic_title")}
         </h1>
         <p className="text-slate-400 text-sm mt-1">{t("ic_subtitle")}</p>
+        <p className="text-amber-400/90 text-xs mt-1" data-testid="ic-heuristic-disclaimer">{t("heuristic_disclaimer")}</p>
       </div>
 
       {/* ── HEADLINE SCORE ─────────────────────────────────────────── */}
@@ -149,7 +150,7 @@ export default function IntelligenceCenterPage() {
                 <Info className="w-4 h-4 text-slate-500 mt-0.5 shrink-0" />
                 <div>
                   <p className="text-xs text-slate-300">{overview.explanation?.explanation_summary}</p>
-                  <p className="text-[10px] text-slate-600 mt-1 font-mono">{overview.explanation?.methodology_note}</p>
+                  <p className="text-[11px] text-slate-500 mt-1 font-mono">{overview.explanation?.methodology_note}</p>
                 </div>
               </div>
             </div>

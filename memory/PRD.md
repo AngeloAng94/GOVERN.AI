@@ -68,7 +68,7 @@ Piattaforma SaaS per la governance di agenti AI enterprise con motore di complia
 - P2: D.Lgs. 262 Wizard, Test unitari frontend
 
 ## 6. Credenziali Test
-- Username: `admin` / Password: `AdminGovern2026!`
+- Username: `admin` / Password: `<redacted: see ADMIN_PASSWORD>`
 
 ## 7. Changelog
 - **v3.0 (14/05/2026)**: Documentazione completa aggiornata - Investor Intro IT/EN, Audit Tecnico, Technical Overview, INVESTOR_INTRO + **nuovo Manuale Operativo Completo IT/EN** (Guida Utente + Implementazione + Deploy). Tutti i 6 PDF rigenerati con metadata v3.0 / 14 Maggio 2026.
