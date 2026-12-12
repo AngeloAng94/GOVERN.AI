@@ -13,7 +13,7 @@ import axios from "axios";
 import EmptyState from "@/components/EmptyState";
 import SkeletonLoader from "@/components/SkeletonLoader";
 
-const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
+import { API } from "@/lib/api";
 
 const outcomeColors = {
   allowed: "bg-emerald-950/30 text-emerald-400 border-emerald-900/50",

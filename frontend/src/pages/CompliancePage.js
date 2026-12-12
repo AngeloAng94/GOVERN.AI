@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { useAuth } from "@/contexts/AuthContext";
-import { ShieldCheck, AlertTriangle, CheckCircle, XCircle, Clock, FileDown, Loader2 } from "lucide-react";
+import { ShieldCheck, AlertTriangle, CheckCircle, XCircle, Clock, FileDown, Loader2, MinusCircle, Pencil } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -10,9 +10,10 @@ import { toast } from "sonner";
 import axios from "axios";
 import SkeletonLoader from "@/components/SkeletonLoader";
 
-const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
+import { API } from "@/lib/api";
 
 const statusConfig = {
+  not_assessed: { icon: MinusCircle, color: "text-slate-400", bg: "bg-slate-500/10", border: "border-slate-500/30", badge: "bg-slate-800/50 text-slate-400 border-slate-700", label: "Not Assessed", labelIt: "Non Valutato" },
   compliant: { icon: CheckCircle, color: "text-emerald-400", bg: "bg-emerald-500/10", border: "border-emerald-500/30", badge: "bg-emerald-950/30 text-emerald-400 border-emerald-900/50", label: "Compliant", labelIt: "Conforme" },
   in_progress: { icon: Clock, color: "text-amber-400", bg: "bg-amber-500/10", border: "border-amber-500/30", badge: "bg-amber-950/30 text-amber-400 border-amber-900/50", label: "In Progress", labelIt: "In Corso" },
   non_compliant: { icon: XCircle, color: "text-red-400", bg: "bg-red-500/10", border: "border-red-500/30", badge: "bg-red-950/30 text-red-400 border-red-900/50", label: "Non-Compliant", labelIt: "Non Conforme" },
@@ -26,6 +27,9 @@ const categoryBadge = {
 
 // Roles that can export
 const EXPORT_ROLES = ["admin", "dpo", "auditor"];
+// Roles that can update the self-assessment of a standard
+const EDIT_ROLES = ["admin", "dpo"];
+const STATUS_OPTIONS = ["not_assessed", "in_progress", "compliant", "non_compliant"];
 
 export default function CompliancePage() {
   const { t, lang } = useLanguage();
@@ -36,6 +40,27 @@ export default function CompliancePage() {
 
   // Check if user can export
   const canExport = user && EXPORT_ROLES.includes(user.role);
+  const canEdit = user && EDIT_ROLES.includes(user.role);
+  const [editing, setEditing] = useState(null); // { id, status, progress, requirements_met }
+  const [saving, setSaving] = useState(false);
+
+  const saveEdit = async () => {
+    setSaving(true);
+    try {
+      const res = await axios.put(`${API}/compliance/${editing.id}`, {
+        status: editing.status,
+        progress: Number(editing.progress),
+        requirements_met: Number(editing.requirements_met),
+      });
+      setStandards(prev => prev.map(s => (s.id === res.data.id ? res.data : s)));
+      setEditing(null);
+      toast.success(lang === "it" ? "Autovalutazione aggiornata" : "Self-assessment updated");
+    } catch (error) {
+      toast.error(error.response?.data?.detail?.toString?.() || (lang === "it" ? "Salvataggio non riuscito" : "Save failed"));
+    } finally {
+      setSaving(false);
+    }
+  };
 
   useEffect(() => {
     axios.get(`${API}/compliance`)
@@ -194,12 +219,44 @@ export default function CompliancePage() {
                         </div>
                       </div>
                       <div className="text-right shrink-0">
+                        {canEdit && editing?.id !== standard.id && (
+                          <Button variant="ghost" size="sm" className="text-slate-400 hover:text-white h-7 px-2 mb-2"
+                            onClick={() => setEditing({ id: standard.id, status: standard.status, progress: standard.progress, requirements_met: standard.requirements_met })}
+                            data-testid={`compliance-edit-${standard.code}`}>
+                            <Pencil className="w-3.5 h-3.5 mr-1" /> {lang === "it" ? "Aggiorna" : "Update"}
+                          </Button>
+                        )}
                         <p className="text-[10px] font-mono text-slate-600 uppercase tracking-widest">{lang === "it" ? "Prossima Revisione" : "Next Review"}</p>
                         <p className="text-xs font-mono text-slate-400">
                           {standard.next_review ? new Date(standard.next_review).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" }) : "—"}
                         </p>
                       </div>
                     </div>
+                    {editing?.id === standard.id && (
+                      <div className="mt-4 pt-4 border-t border-slate-800 flex flex-wrap items-end gap-3" data-testid={`compliance-edit-form-${standard.code}`}>
+                        <label className="text-[10px] font-mono text-slate-500 uppercase tracking-widest flex flex-col gap-1">
+                          {lang === "it" ? "Stato" : "Status"}
+                          <select className="bg-slate-900 border border-slate-700 rounded-sm text-xs text-slate-200 px-2 py-1.5"
+                            value={editing.status} onChange={e => setEditing({ ...editing, status: e.target.value })}>
+                            {STATUS_OPTIONS.map(o => <option key={o} value={o}>{lang === "it" ? statusConfig[o].labelIt : statusConfig[o].label}</option>)}
+                          </select>
+                        </label>
+                        <label className="text-[10px] font-mono text-slate-500 uppercase tracking-widest flex flex-col gap-1">
+                          {lang === "it" ? "Progresso %" : "Progress %"}
+                          <input type="number" min="0" max="100" className="w-20 bg-slate-900 border border-slate-700 rounded-sm text-xs text-slate-200 px-2 py-1.5"
+                            value={editing.progress} onChange={e => setEditing({ ...editing, progress: e.target.value })} />
+                        </label>
+                        <label className="text-[10px] font-mono text-slate-500 uppercase tracking-widest flex flex-col gap-1">
+                          {lang === "it" ? `Requisiti soddisfatti (su ${standard.requirements_total})` : `Requirements met (of ${standard.requirements_total})`}
+                          <input type="number" min="0" max={standard.requirements_total} className="w-24 bg-slate-900 border border-slate-700 rounded-sm text-xs text-slate-200 px-2 py-1.5"
+                            value={editing.requirements_met} onChange={e => setEditing({ ...editing, requirements_met: e.target.value })} />
+                        </label>
+                        <Button size="sm" className="bg-blue-600 hover:bg-blue-500 h-8" disabled={saving} onClick={saveEdit} data-testid={`compliance-save-${standard.code}`}>
+                          {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : t("save")}
+                        </Button>
+                        <Button size="sm" variant="ghost" className="text-slate-400 h-8" onClick={() => setEditing(null)}>{t("cancel")}</Button>
+                      </div>
+                    )}
                   </CardContent>
                 </Card>
               );

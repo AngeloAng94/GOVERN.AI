@@ -49,7 +49,7 @@
 
   "test_credentials": {
     "username": "admin",
-    "password": "AdminGovern2026!"
+    "password": "<redacted: see ADMIN_PASSWORD>"
   },
 
   "seed_data_creation": "D.Lgs. 262/2005 seeded via /app/backend/seed.py: 1 compliance standard (DLgs262), 2 policies (Attestazione Dirigente Preposto, Procedure Amministrativo-Contabili), 1 agent (Dirigente Preposto Assistant), 8 audit logs in cluster 7.",

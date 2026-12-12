@@ -61,7 +61,7 @@
 
   "test_credentials": {
     "username": "admin",
-    "password": "AdminGovern2026!"
+    "password": "<redacted: see ADMIN_PASSWORD>"
   },
 
   "seed_data_creation": "SOX controls seeded via /app/backend/seed.py: 20 controls in 5 domains (Access Control, Change Management, IT Operations, Data Integrity, Security). Status distribution: 4 completed, 10 in_progress, 4 not_started, 2 failed.",

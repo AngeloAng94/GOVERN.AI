@@ -1,31 +1,22 @@
 import React, { createContext, useContext, useState, useCallback, useEffect } from "react";
 import axios from "axios";
+import { API } from "@/lib/api";
 
-const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 const AuthContext = createContext();
 
+// Session = httpOnly cookie set by POST /api/auth/login. The token is never
+// stored in localStorage, so page scripts cannot read it.
 export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(null);
-  const [token, setToken] = useState(() => localStorage.getItem("govern_token"));
   const [loading, setLoading] = useState(true);
 
-  // Set axios default header
-  useEffect(() => {
-    if (token) {
-      axios.defaults.headers.common["Authorization"] = `Bearer ${token}`;
-    } else {
-      delete axios.defaults.headers.common["Authorization"];
-    }
-  }, [token]);
-
-  // 401 interceptor — redirect to login
+  // 401 interceptor — back to login
   useEffect(() => {
     const interceptor = axios.interceptors.response.use(
       (res) => res,
       (err) => {
-        if (err.response?.status === 401 && window.location.pathname !== "/login") {
-          localStorage.removeItem("govern_token");
-          setToken(null);
+        const url = err.config?.url || "";
+        if (err.response?.status === 401 && !url.endsWith("/auth/me") && window.location.pathname !== "/login") {
           setUser(null);
           window.location.href = "/login";
         }
@@ -35,42 +26,30 @@ export const AuthProvider = ({ children }) => {
     return () => axios.interceptors.response.eject(interceptor);
   }, []);
 
-  // Verify token on mount
+  // Restore session on load
   useEffect(() => {
-    if (token) {
-      axios.get(`${API}/auth/me`)
-        .then(res => setUser(res.data))
-        .catch(() => {
-          localStorage.removeItem("govern_token");
-          setToken(null);
-          setUser(null);
-        })
-        .finally(() => setLoading(false));
-    } else {
-      setLoading(false);
-    }
-  }, [token]);
+    localStorage.removeItem("govern_token"); // legacy storage from older versions
+    axios.get(`${API}/auth/me`)
+      .then(res => setUser(res.data))
+      .catch(() => setUser(null))
+      .finally(() => setLoading(false));
+  }, []);
 
   const login = useCallback(async (username, password) => {
     const res = await axios.post(`${API}/auth/login`, { username, password });
-    const { token: newToken, user: userData } = res.data;
-    localStorage.setItem("govern_token", newToken);
-    setToken(newToken);
-    setUser(userData);
-    return userData;
+    setUser(res.data.user);
+    return res.data.user;
   }, []);
 
   const logout = useCallback(async () => {
     try { await axios.post(`${API}/auth/logout`); } catch {}
-    localStorage.removeItem("govern_token");
-    setToken(null);
     setUser(null);
   }, []);
 
-  const isAuthenticated = !!user && !!token;
+  const isAuthenticated = !!user;
 
   return (
-    <AuthContext.Provider value={{ user, token, login, logout, isAuthenticated, loading }}>
+    <AuthContext.Provider value={{ user, login, logout, isAuthenticated, loading }}>
       {children}
     </AuthContext.Provider>
   );

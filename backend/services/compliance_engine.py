@@ -338,7 +338,8 @@ def _build_explanation(score, band, agent_scores, standard_scores, conflicts, ri
         "why_this_score": why,
         "strongest_positive_factor": strongest_positive,
         "strongest_negative_factor": strongest_negative,
-        "methodology_note": "Scores are deterministic, computed from real governance data. No LLM involved in calculations. Methodology: risk-weighted base + policy coverage + audit outcomes - conflict penalties.",
+        "methodology_note": "Heuristic indicator, not a certification or legal assessment of compliance. Scores are deterministic and computed only from the data recorded in GOVERN.AI (self-declared progress, policies, audit events, conflicts); no LLM is involved. Methodology: risk-weighted base + policy coverage + audit outcomes - conflict penalties, with fixed weights chosen by the product team.",
+        "score_type": "heuristic",
         "score_factors": {
             "agents_excellent": n_excellent,
             "agents_warning": n_warning,

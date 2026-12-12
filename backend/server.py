@@ -1,23 +1,22 @@
 from fastapi import FastAPI
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import JSONResponse
 from starlette.middleware.cors import CORSMiddleware
 from starlette.middleware.base import BaseHTTPMiddleware
 from contextlib import asynccontextmanager
 from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
-from dotenv import load_dotenv
-from pathlib import Path
-import os
 import logging
 
-ROOT_DIR = Path(__file__).parent
-load_dotenv(ROOT_DIR / '.env')
+import config
 
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(name)s - %(levelname)s - %(message)s')
 logger = logging.getLogger(__name__)
 
+# Fail fast on missing/unsafe configuration (no secret has a default).
+config.validate()
+
 from database import create_indexes, close_connection, client
-from seed import seed_database
+from seed import seed_database, has_demo_data
 from settings import settings
 from routes.auth import router as auth_router
 from routes.agents import router as agents_router
@@ -56,7 +55,15 @@ async def lifespan(app: FastAPI):
     logger.info("GOVERN.AI shutdown complete")
 
 
-app = FastAPI(lifespan=lifespan)
+app = FastAPI(
+    title="GOVERN.AI API",
+    version=config.APP_VERSION,
+    lifespan=lifespan,
+    # Interactive docs only outside production (set ENABLE_API_DOCS=true to force).
+    docs_url="/api/docs" if (not config.IS_PRODUCTION or config.env_bool("ENABLE_API_DOCS")) else None,
+    redoc_url=None,
+    openapi_url="/api/openapi.json" if (not config.IS_PRODUCTION or config.env_bool("ENABLE_API_DOCS")) else None,
+)
 
 # Rate limiting
 app.state.limiter = limiter
@@ -84,9 +91,6 @@ async def root():
     return {"message": "GOVERN.AI API - Sovereign AI Control Plane"}
 
 
-APP_VERSION = os.environ.get("APP_VERSION", "3.1.0")
-
-
 async def _health_payload():
     db_ok = True
     try:
@@ -97,13 +101,13 @@ async def _health_payload():
         "status": "ok" if db_ok else "degraded",
         "database": "connected" if db_ok else "disconnected",
         "llm_provider": settings.get_llm_model()["provider"],
-        "version": APP_VERSION,
+        "version": config.APP_VERSION,
     }
     return JSONResponse(status_code=200 if db_ok else 503, content=body)
 
 
-# Exposed both as /health (Docker/container healthcheck, no ingress rewrite)
-# and /api/health (reachable through the k8s ingress). No sensitive data returned.
+# /api/health: used by Render's health check and reachable through the
+# frontend /api rewrite. /health: container-level check. No sensitive data.
 @app.get("/health")
 async def health():
     return await _health_payload()
@@ -114,22 +118,23 @@ async def api_health():
     return await _health_payload()
 
 
-@app.get("/api/docs/technical-overview-pdf")
-async def get_technical_overview_pdf():
-    pdf_path = Path(__file__).parent.parent / "GOVERN_AI_Technical_Overview.pdf"
-    if not pdf_path.exists():
-        from generate_overview_pdf import build_pdf
-        pdf_bytes = build_pdf()
-        with open(pdf_path, "wb") as f:
-            f.write(pdf_bytes)
-    return FileResponse(
-        path=str(pdf_path),
-        media_type="application/pdf",
-        filename="GOVERN_AI_Technical_Overview.pdf",
+@app.get("/api/meta")
+async def meta():
+    """Public, non-sensitive instance facts used by the UI (demo banner)."""
+    try:
+        demo = await has_demo_data()
+    except Exception:
+        demo = False
+    return {"version": config.APP_VERSION, "demo_data": demo}
+
+
+# CORS: explicit origins only (CORS_ORIGINS, comma separated). "*" is refused in
+# config.validate(). Empty list = same-origin only (production via /api rewrite).
+if config.CORS_ORIGINS:
+    app.add_middleware(
+        CORSMiddleware,
+        allow_credentials=True,
+        allow_origins=config.CORS_ORIGINS,
+        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+        allow_headers=["Authorization", "Content-Type"],
     )
-
-
-# CORS
-allowed_origins_str = os.environ.get('ALLOWED_ORIGINS', '')
-cors_origins = [o.strip() for o in allowed_origins_str.split(',') if o.strip()] if allowed_origins_str else os.environ.get('CORS_ORIGINS', '*').split(',')
-app.add_middleware(CORSMiddleware, allow_credentials=True, allow_origins=cors_origins, allow_methods=["*"], allow_headers=["*"])

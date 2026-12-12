@@ -60,7 +60,7 @@
 
   "test_credentials": {
     "username": "admin",
-    "password": "AdminGovern2026!"
+    "password": "<redacted: see ADMIN_PASSWORD>"
   },
 
   "seed_data_creation": "SOX data seeded via /app/backend/seed.py: 1 SOX compliance standard, 1 SOX agent (SOX Internal Control Auditor), 3 SOX policies, 1 SOX audit cluster with 5 events",

@@ -59,15 +59,15 @@ ROLE_HIERARCHY = {"admin": 4, "dpo": 3, "auditor": 2, "viewer": 1}
 # ============ USER MODELS ============
 
 class UserCreate(BaseModel):
-    username: str
-    email: str
-    password: str
+    username: str = Field(..., min_length=3, max_length=64, pattern=r"^[A-Za-z0-9._@-]+$")
+    email: str = Field(..., min_length=3, max_length=254, pattern=r"^[^@\s]+@[^@\s]+$")
+    password: str = Field(..., min_length=10, max_length=72)
     role: UserRole = UserRole.viewer
-    full_name: str = ""
+    full_name: str = Field("", max_length=200)
 
 class UserLogin(BaseModel):
-    username: str
-    password: str
+    username: str = Field(..., min_length=1, max_length=254)
+    password: str = Field(..., min_length=1, max_length=256)
 
 class UserOut(BaseModel):
     model_config = ConfigDict(extra="ignore")
@@ -174,7 +174,8 @@ class ComplianceStandard(BaseModel):
 
 class ComplianceUpdate(BaseModel):
     progress: Optional[int] = Field(None, ge=0, le=100)
-    status: Optional[str] = Field(None, pattern="^(compliant|in_progress|non_compliant)$")
+    requirements_met: Optional[int] = Field(None, ge=0)
+    status: Optional[str] = Field(None, pattern="^(not_assessed|compliant|in_progress|non_compliant)$")
     notes: Optional[str] = Field(None, max_length=1000)
 
 # ============ SOX WIZARD MODEL ============

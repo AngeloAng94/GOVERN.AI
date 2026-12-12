@@ -9,6 +9,8 @@ import { Separator } from "@/components/ui/separator";
 import { Badge } from "@/components/ui/badge";
 import Logo from "@/components/Logo";
 import AIModeBadge from "@/components/AIModeBadge";
+import axios from "axios";
+import { API } from "@/lib/api";
 
 const navItems = [
   { path: "/dashboard", icon: LayoutDashboard, labelKey: "sidebar_overview", end: true },
@@ -39,6 +41,12 @@ export default function DashboardLayout() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   // Desktop collapsed state
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  // Demo banner: shown only when this instance was seeded with demo data
+  const [demoData, setDemoData] = useState(false);
+
+  useEffect(() => {
+    axios.get(`${API}/meta`).then(res => setDemoData(!!res.data?.demo_data)).catch(() => setDemoData(false));
+  }, []);
   
   // Close sidebar on mobile by default
   useEffect(() => {
@@ -223,14 +231,14 @@ export default function DashboardLayout() {
       >
         {/* Mobile top padding to account for hamburger */}
         <div className="md:hidden h-12" />
-        {/* Persistent DEMO DATA disclaimer — visible but non-invasive */}
-        <div
+        {/* DEMO DATA disclaimer — only on instances seeded with SEED_DEMO_DATA=true */}
+        {demoData && <div
           data-testid="demo-data-banner"
           className="mb-5 flex items-center gap-2 rounded-sm border border-amber-900/40 bg-amber-950/20 px-3 py-2 text-amber-400/90"
         >
           <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
           <span className="text-xs font-medium tracking-wide">{t("demo_data_banner")}</span>
-        </div>
+        </div>}
         <Outlet />
       </main>
     </div>

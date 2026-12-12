@@ -21,7 +21,7 @@
   },
 
   "passed_tests": [
-    "POST /api/auth/login with admin/AdminGovern2026! returns JWT token + user object",
+    "POST /api/auth/login with admin/<redacted: see ADMIN_PASSWORD> returns JWT token + user object",
     "POST /api/auth/login with wrong password returns 401",
     "GET /api/auth/me with valid token returns user info",
     "GET /api/dashboard/stats WITHOUT token returns 401",
@@ -37,7 +37,7 @@
     "POST /api/chat with message > 2000 chars returns 400 'Message too long'",
     "POST /api/chat with valid compliance question returns ARIA response",
     "Frontend: /login page renders with username/password fields and Sign In button",
-    "Frontend: Login with admin/AdminGovern2026! navigates to /dashboard",
+    "Frontend: Login with admin/<redacted: see ADMIN_PASSWORD> navigates to /dashboard",
     "Frontend: Dashboard sidebar shows username 'admin' and role badge 'ADMIN'",
     "Frontend: Logout button in sidebar works and redirects to /login",
     "Frontend: Accessing /dashboard without login redirects to /login",

@@ -50,7 +50,7 @@
 
   "test_credentials": {
     "username": "admin",
-    "password": "AdminGovern2026!"
+    "password": "<redacted: see ADMIN_PASSWORD>"
   },
 
   "seed_data_creation": "Policy conflicts seeded via /app/backend/seed.py: 2 conflicting policies on Fraud Detection Engine (block vs auto enforcement on same conditions), policy assignments to AML Transaction Monitor, Credit Risk Assessor, SOX Internal Control Auditor creating overlap scenarios.",

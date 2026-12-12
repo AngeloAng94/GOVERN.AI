@@ -1,184 +1,126 @@
 name: GOVERN.AI CI
 
+# Every job is blocking: a failing test, lint, audit or build fails the run.
 on:
   push:
-    branches: [ main, develop ]
+    branches: [ main ]
   pull_request:
     branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
 
   backend-tests:
-    name: Backend Tests
+    name: Backend tests
     runs-on: ubuntu-latest
-
     services:
       mongodb:
         image: mongo:7.0
         ports:
           - 27017:27017
         options: >-
-          --health-cmd "mongosh --eval 'db.runCommand({ping:1})'"
+          --health-cmd "mongosh --quiet --eval 'db.runCommand({ping:1})'"
           --health-interval 10s
           --health-timeout 5s
-          --health-retries 5
-
+          --health-retries 10
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
-      - name: Set up Python 3.11
-        uses: actions/setup-python@v5
+      - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
           cache: 'pip'
-          cache-dependency-path: backend/requirements.txt
+          cache-dependency-path: |
+            backend/requirements.txt
+            backend/requirements-dev.txt
 
-      - name: Install backend dependencies
-        run: |
-          cd backend
-          pip install -r requirements.txt
+      - name: Install dependencies
+        working-directory: backend
+        run: pip install -r requirements-dev.txt
 
-      - name: Start backend server
+      # conftest.py starts a throw-away backend on a random port against a
+      # fresh database, with random SECRET_KEY / DEMO_PASSWORD generated per run.
+      # Only non-secret test settings are needed here.
+      - name: Run tests
+        working-directory: backend
         env:
-          MONGO_URL: mongodb://localhost:27017
-          DB_NAME: governai_test
-          JWT_SECRET_KEY: ci_test_secret_key_minimum_32_chars_long
-          EMERGENT_LLM_KEY: ${{ secrets.EMERGENT_LLM_KEY }}
-          ALLOWED_ORIGINS: http://localhost:3000
-        run: |
-          cd backend
-          uvicorn server:app \
-            --host 0.0.0.0 \
-            --port 8001 &
-          echo "Waiting for backend to start..."
-          sleep 8
+          TEST_MONGO_URL: mongodb://localhost:27017
+          # Optional: LLM tests run only if these repository secrets exist,
+          # otherwise they are SKIPPED and reported explicitly.
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          PUBLICAI_API_KEY: ${{ secrets.PUBLICAI_API_KEY }}
+        run: pytest -v --tb=short
 
-      - name: Run backend tests
-        env:
-          MONGO_URL: mongodb://localhost:27017
-          DB_NAME: governai_test
-          JWT_SECRET_KEY: ci_test_secret_key_minimum_32_chars_long
-          EMERGENT_LLM_KEY: ${{ secrets.EMERGENT_LLM_KEY }}
-          ALLOWED_ORIGINS: http://localhost:3000
-        run: |
-          cd backend
-          pytest tests/test_api.py -v \
-            --tb=short \
-            --no-header \
-            -q
+      - name: Test server log (on failure)
+        if: failure()
+        run: cat backend/tests/.test_server.log || true
 
-      - name: Upload test results
-        if: always()
-        uses: actions/upload-artifact@v4
+  security-scan:
+    name: Security scan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
         with:
-          name: backend-test-results
-          path: backend/tests/
-          retention-days: 7
+          python-version: '3.11'
+      - name: Install tools
+        run: pip install bandit==1.9.4 pip-audit==2.10.1
+      - name: Bandit (medium+ severity and confidence)
+        working-directory: backend
+        run: bandit -r . -x ./tests,./conftest.py --severity-level medium --confidence-level medium
+      - name: pip-audit (known vulnerabilities in runtime dependencies)
+        working-directory: backend
+        run: pip-audit -r requirements.txt --progress-spinner off
+      - name: No committed .env files
+        run: |
+          found=$(git ls-files | grep -E '(^|/)\.env($|\.)' | grep -v '\.env\.example$' || true)
+          if [ -n "$found" ]; then echo "Committed env files: $found"; exit 1; fi
 
   frontend-build:
-    name: Frontend Build Check
+    name: Frontend build
     runs-on: ubuntu-latest
-
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-
-      - name: Enable Corepack
-        run: corepack enable
-
-      - name: Set up Node.js 20
-        uses: actions/setup-node@v4
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
         with:
           node-version: '20'
           cache: 'yarn'
           cache-dependency-path: frontend/yarn.lock
-
-      - name: Install frontend dependencies
-        run: |
-          cd frontend
-          yarn install --frozen-lockfile
-
-      - name: Build frontend
+      - name: Install
+        working-directory: frontend
+        run: yarn install --frozen-lockfile
+      - name: Build (lint warnings fail the build)
+        working-directory: frontend
         env:
-          REACT_APP_BACKEND_URL: http://localhost:8001
-          CI: false
-        run: |
-          cd frontend
-          yarn build
+          CI: 'true'
+          REACT_APP_BACKEND_URL: ''
+        run: yarn build
+      - run: test -f frontend/build/index.html
 
-      - name: Verify build output
-        run: |
-          test -f frontend/build/index.html
-          echo "Build successful"
-          ls -lh frontend/build/
-
-  security-scan:
-    name: Security Scan
+  docker-compose:
+    name: Docker compose smoke test
     runs-on: ubuntu-latest
-
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-
-      - name: Set up Python 3.11
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.11'
-
-      - name: Install security tools
+      - uses: actions/checkout@v4
+      - name: Create .env from .env.example (throw-away values)
         run: |
-          pip install safety bandit
-
-      - name: Check Python dependencies for CVEs
+          cp .env.example .env
+          sed -i "s/^MONGO_ROOT_PASSWORD=.*/MONGO_ROOT_PASSWORD=$(openssl rand -hex 16)/" .env
+          sed -i "s/^SECRET_KEY=.*/SECRET_KEY=$(openssl rand -hex 32)/" .env
+          sed -i "s/^ADMIN_PASSWORD=.*/ADMIN_PASSWORD=ci-$(openssl rand -hex 8)/" .env
+      - name: Build and start
+        run: docker compose up -d --build --wait --wait-timeout 300
+      - name: Health through the frontend proxy
         run: |
-          cd backend
-          safety check -r requirements.txt \
-            --output text || true
-
-      - name: Run bandit security linter
-        run: |
-          cd backend
-          bandit -r . \
-            -x tests/ \
-            --severity-level medium \
-            -f txt || true
-
-  docker-build:
-    name: Docker Build Check
-    runs-on: ubuntu-latest
-
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-
-      - name: Create minimal .env for build
-        run: |
-          echo "MONGO_URL=mongodb://mongodb:27017" \
-            > backend/.env
-          echo "DB_NAME=governai_db" >> backend/.env
-          echo "JWT_SECRET_KEY=build_check_secret_32_chars_ok" \
-            >> backend/.env
-          echo "EMERGENT_LLM_KEY=build_check_placeholder" \
-            >> backend/.env
-          echo "ALLOWED_ORIGINS=http://localhost:3000" \
-            >> backend/.env
-          echo "REACT_APP_BACKEND_URL=http://localhost:8001" \
-            > frontend/.env
-
-      - name: Build backend Docker image
-        run: |
-          docker build \
-            -t governai-backend:ci \
-            ./backend
-
-      - name: Build frontend Docker image
-        run: |
-          docker build \
-            -t governai-frontend:ci \
-            ./frontend
-
-      - name: Verify images exist
-        run: |
-          docker images | grep governai
-          echo "Docker build successful"
+          curl -fsS http://localhost:3000/api/health
+          curl -fsS http://localhost:3000/ | grep -q '<div id="root">'
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:3000/api/agents)" = "401"
+      - name: Logs (on failure)
+        if: failure()
+        run: docker compose logs
+      - name: Stop
+        if: always()
+        run: docker compose down -v

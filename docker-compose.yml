@@ -1,71 +1,59 @@
+# Local full stack: MongoDB (auth on, not exposed) + backend + frontend (nginx).
+#   cp .env.example .env   # then set MONGO_ROOT_PASSWORD, SECRET_KEY, ADMIN_PASSWORD
+#   docker compose up --build
+# Open http://localhost:3000 — the API is proxied on the same origin at /api.
 services:
   mongodb:
     image: mongo:7.0
-    container_name: governai_mongodb
     restart: unless-stopped
-    ports:
-      - "27017:27017"
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_ROOT_USERNAME:?set MONGO_ROOT_USERNAME in .env}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD:?set MONGO_ROOT_PASSWORD in .env}
+    # No published port: MongoDB is reachable only from the compose network.
     volumes:
       - mongodb_data:/data/db
-    environment:
-      MONGO_INITDB_DATABASE: governai_db
-      MONGO_INITDB_ROOT_USERNAME: governai_admin
-      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_PASSWORD:-ChangeThisPassword!2026}
-    networks:
-      - governai_network
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
     deploy:
       resources:
         limits:
           memory: 512M
-          cpus: '0.5'
 
   backend:
     build:
       context: ./backend
-      dockerfile: Dockerfile
-    container_name: governai_backend
     restart: unless-stopped
-    ports:
-      - "8001:8001"
     env_file:
-      - ./backend/.env
+      - .env
     environment:
-      - MONGO_URL=mongodb://governai_admin:${MONGO_PASSWORD:-ChangeThisPassword!2026}@mongodb:27017
-      - DB_NAME=governai_db
+      MONGO_URL: mongodb://${MONGO_ROOT_USERNAME}:${MONGO_ROOT_PASSWORD}@mongodb:27017/?authSource=admin
+      DB_NAME: ${DB_NAME:-governai}
+      PORT: "8001"
+    ports:
+      - "127.0.0.1:8001:8001"
     depends_on:
-      - mongodb
-    networks:
-      - governai_network
+      mongodb:
+        condition: service_healthy
     deploy:
       resources:
         limits:
           memory: 512M
-          cpus: '0.5'
 
   frontend:
     build:
       context: ./frontend
-      dockerfile: Dockerfile
-    container_name: governai_frontend
+      args:
+        REACT_APP_BACKEND_URL: ""
     restart: unless-stopped
     ports:
       - "3000:3000"
-    env_file:
-      - ./frontend/.env
     depends_on:
-      - backend
-    networks:
-      - governai_network
-    deploy:
-      resources:
-        limits:
-          memory: 512M
-          cpus: '0.5'
+      backend:
+        condition: service_healthy
 
 volumes:
   mongodb_data:
-    driver: local
-
-networks:
-  governai_network:
-    driver: bridge

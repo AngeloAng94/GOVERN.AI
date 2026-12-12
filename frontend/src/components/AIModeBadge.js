@@ -3,7 +3,7 @@ import axios from "axios";
 import { Shield, Zap } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 
-const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
+import { API } from "@/lib/api";
 
 /**
  * Small badge shown in the sidebar telling which AI provider is active.

@@ -31,7 +31,7 @@ class Settings:
 
     def __init__(self) -> None:
         # Existing (do not change semantics)
-        self.openai_api_key: str = os.environ.get("OPENAI_API_KEY", "") or os.environ.get("EMERGENT_LLM_KEY", "")
+        self.openai_api_key: str = os.environ.get("OPENAI_API_KEY", "")
         self.default_model: str = os.environ.get("LLM_MODEL", "openai/gpt-4o")
 
         # Sovereign — Apertus (Swiss AI Initiative)

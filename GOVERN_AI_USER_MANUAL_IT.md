@@ -5,6 +5,8 @@
 **Autore**: ANTHERA Systems
 **Destinatari**: Compliance Manager, DPO, CISO, AI Engineer, DevOps, Solution Architect
 
+> **Nota (dicembre 2026).** Per installazione, configurazione, variabili d'ambiente, primo utente admin, test e deploy fa fede il **README.md** della repository; le Parti 2-3 di questo manuale possono descrivere il precedente setup demo. Variabili rinominate (`SECRET_KEY`, `CORS_ORIGINS`), utenti/dati demo creati solo con `SEED_DEMO_USERS` / `SEED_DEMO_DATA`, sessione in cookie httpOnly. Gli score sono un indicatore euristico, non una certificazione; l'avanzamento di compliance è autodichiarato; non esistono integrazioni con sistemi esterni né monitoraggio in tempo reale.
+
 ---
 
 # Indice
@@ -59,7 +61,7 @@ Permette di:
 - **Quantificare** la postura di compliance con uno score deterministico (0-100)
 - **Guidare** i Compliance Officer attraverso wizard SOX 404
 - **Tracciare** ogni azione AI in un audit trail spiegabile
-- **Monitorare** real-time 8 standard internazionali
+- **Tracciare** l'avanzamento autodichiarato su 8 standard internazionali
 - **Esportare** report PDF/CSV pronti per regolatori e audit
 
 ### A chi si rivolge
@@ -85,8 +87,8 @@ Permette di:
 
 ### Credenziali demo
 
-- **Username**: `admin`
-- **Password**: `<set via ADMIN_PASSWORD>`
+- Nessuna credenziale di default. Il primo amministratore viene creato da `ADMIN_PASSWORD` (vedi README).
+- Istanze demo: `demo-admin`, `demo-dpo`, `demo-auditor`, `demo-viewer` con `DEMO_PASSWORD`, solo se `SEED_DEMO_USERS=true`.
 
 > In produzione cambia immediatamente queste credenziali. Vedi sezione 21 — Sicurezza.
 
@@ -373,7 +375,7 @@ ARIA e un consulente AI esperto delle 8 normative tracciate dalla piattaforma. R
 
 ### Contestualizzazione v3.0
 
-ARIA conosce in tempo reale:
+ARIA conosce (dal suo prompt di sistema):
 - Lo score di governance corrente
 - I conflitti policy aperti
 - I gap dei controlli SOX
@@ -743,7 +745,7 @@ cp .env.example frontend/.env
 docker-compose up --build
 ```
 
-Apri `http://localhost:3000`. Credenziali: `admin / <ADMIN_PASSWORD>`.
+Apri `http://localhost:3000` e accedi con l'amministratore creato da `ADMIN_PASSWORD`.
 
 ### Servizi avviati
 
@@ -765,8 +767,8 @@ Apri `http://localhost:3000`. Credenziali: `admin / <ADMIN_PASSWORD>`.
 | `DB_NAME` | Si | Nome database |
 | `OPENAI_API_KEY` | Si | API key LLM (o equivalente litellm) |
 | `LLM_MODEL` | No | Default `openai/gpt-4o` |
-| `JWT_SECRET_KEY` | Si | Stringa >=32 caratteri |
-| `ALLOWED_ORIGINS` | Si | CSV di origin autorizzate |
+| `SECRET_KEY` | Si | Stringa >=32 caratteri (nome legacy `JWT_SECRET_KEY`) |
+| `CORS_ORIGINS` | No | CSV di origin autorizzate, `*` rifiutato (nome legacy `ALLOWED_ORIGINS`) |
 
 ### Frontend (`frontend/.env`)
 
@@ -842,7 +844,7 @@ server {
 - TLS via Let's Encrypt
 - WAF (Cloudflare, AWS WAF)
 - MongoDB managed (Atlas)
-- Secret rotation periodica per `JWT_SECRET_KEY`
+- Secret rotation periodica per `SECRET_KEY`
 - Backup giornalieri (vedi sezione 27)
 
 ---
@@ -897,12 +899,12 @@ Il workflow `.github/workflows/ci.yml` esegue 4 job in parallelo a ogni push su 
 
 | Sintomo | Probabile causa | Soluzione |
 |---------|-----------------|-----------|
-| Login non funziona | JWT_SECRET_KEY mancante | Setta variabile e riavvia |
+| Il backend non parte | SECRET_KEY mancante o più corta di 32 caratteri | Setta variabile e riavvia |
 | ARIA non risponde | OPENAI_API_KEY non valida | Controlla key, verifica balance |
 | Conflitti non rilevati | Policy senza `regulation` | Compila campo regulation |
 | PDF non generato | Carattere mancante in ReportLab | Verifica fonts installati |
 | 504 backend | MongoDB lento | Aumenta `pool_size`, controlla indici |
-| CORS error | `ALLOWED_ORIGINS` mancante | Aggiungi URL frontend |
+| CORS error | `CORS_ORIGINS` mancante | Aggiungi URL frontend |
 | Frontend bianco | `REACT_APP_BACKEND_URL` errata | Controlla `.env` |
 
 ### Logs utili
@@ -923,7 +925,7 @@ tail -n 100 /var/log/supervisor/backend.*.log
 
 | Ruolo | Username | Password |
 |-------|----------|----------|
-| Admin | `admin` | `<set via ADMIN_PASSWORD>` |
+| Admin | `admin` (o `ADMIN_USERNAME`) | valore di `ADMIN_PASSWORD` al primo avvio |
 
 > Cambiare immediatamente in produzione.
 
