@@ -103,6 +103,24 @@ def get_styles():
     }
 
 
+# GOVERN.AI lockup for white pages (rendered from the SVG by brand/render_png.js)
+from pathlib import Path as _Path
+_LOGO_LIGHT = _Path(__file__).parent / "assets" / "governai-logo-light.png"
+_LOGO_RATIO = None
+
+
+def _governai_logo(brand):
+    """Path and width/height ratio of the GOVERN.AI logo, if this doc is GOVERN.AI."""
+    global _LOGO_RATIO
+    if not str(brand).upper().startswith("GOVERN.AI") or not _LOGO_LIGHT.exists():
+        return None, None
+    if _LOGO_RATIO is None:
+        from reportlab.lib.utils import ImageReader
+        w, h = ImageReader(str(_LOGO_LIGHT)).getSize()
+        _LOGO_RATIO = w / h
+    return str(_LOGO_LIGHT), _LOGO_RATIO
+
+
 # ─────────────────────────────────────────────────────────────────────
 # COVER PAGE — restrained, lots of whitespace
 # ─────────────────────────────────────────────────────────────────────
@@ -122,11 +140,16 @@ def draw_cover(canvas_obj, brand_top, brand_bottom, doc_type, version, date_str,
     canvas_obj.setFillColor(PALETTE["accent"])
     canvas_obj.rect(MARGIN_LR, PAGE_H - 80 * mm, 1.2, 32 * mm, fill=1, stroke=0)
 
-    # Brand
-    canvas_obj.setFillColor(PALETTE["ink"])
-    canvas_obj.setFont("Helvetica-Bold", 32)
-    canvas_obj.drawString(MARGIN_LR + 6 * mm, PAGE_H - 60 * mm, brand_top)
-    if brand_bottom:
+    # Brand (vector-derived logo for GOVERN.AI, text otherwise)
+    logo, ratio = _governai_logo(brand_top)
+    if logo:
+        h = 20 * mm
+        canvas_obj.drawImage(logo, MARGIN_LR + 6 * mm, PAGE_H - 66 * mm, width=h * ratio, height=h, mask="auto")
+    else:
+        canvas_obj.setFillColor(PALETTE["ink"])
+        canvas_obj.setFont("Helvetica-Bold", 32)
+        canvas_obj.drawString(MARGIN_LR + 6 * mm, PAGE_H - 60 * mm, brand_top)
+    if brand_bottom and not logo:
         canvas_obj.setFillColor(PALETTE["accent"])
         canvas_obj.setFont("Helvetica-Bold", 18)
         canvas_obj.drawString(MARGIN_LR + 6 * mm, PAGE_H - 72 * mm, brand_bottom)
@@ -194,12 +217,17 @@ def make_page_decorator(brand, doc_type, version, date_str, confidential=True):
     def draw_page(canvas_obj, doc):
         canvas_obj.saveState()
         # Top: brand on the left, doc info on the right
-        canvas_obj.setFillColor(PALETTE["ink"])
-        canvas_obj.setFont("Helvetica-Bold", 10)
-        canvas_obj.drawString(MARGIN_LR, PAGE_H - 14 * mm, brand)
-        canvas_obj.setFillColor(PALETTE["mute"])
-        canvas_obj.setFont("Helvetica", 7.5)
-        canvas_obj.drawString(MARGIN_LR, PAGE_H - 18 * mm, doc_type)
+        logo, ratio = _governai_logo(brand)
+        if logo:
+            h = 7 * mm
+            canvas_obj.drawImage(logo, MARGIN_LR, PAGE_H - 19 * mm, width=h * ratio, height=h, mask="auto")
+        else:
+            canvas_obj.setFillColor(PALETTE["ink"])
+            canvas_obj.setFont("Helvetica-Bold", 10)
+            canvas_obj.drawString(MARGIN_LR, PAGE_H - 14 * mm, brand)
+            canvas_obj.setFillColor(PALETTE["mute"])
+            canvas_obj.setFont("Helvetica", 7.5)
+            canvas_obj.drawString(MARGIN_LR, PAGE_H - 18 * mm, doc_type)
 
         canvas_obj.setFillColor(PALETTE["slate"])
         canvas_obj.setFont("Helvetica-Bold", 8.5)

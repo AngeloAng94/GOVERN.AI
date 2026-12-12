@@ -1,3 +1,10 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="frontend/public/brand/governai-logo.svg">
+    <img src="frontend/public/brand/governai-logo-light.svg" alt="GOVERN.AI by ANTHERA" width="420">
+  </picture>
+</p>
+
 # GOVERN.AI
 
 ![CI](https://github.com/AngeloAng94/GOVERN.AI/actions/workflows/ci.yml/badge.svg)
@@ -377,8 +384,10 @@ backend/
   tests/               test API (avviati da conftest.py)
 frontend/
   src/                 SPA React (pagine, contesti, traduzioni IT/EN)
+  public/brand/        logo GOVERN.AI in SVG (varianti chiara/scura, marchio, favicon)
   nginx.conf           configurazione nginx per docker compose
 docker-compose.yml     stack locale completo
+brand/                 sorgente e generatori del logo (vedi brand/README.md)
 render.yaml            Blueprint Render
 .env.example           tutte le variabili, senza valori reali
 ```
@@ -386,6 +395,14 @@ render.yaml            Blueprint Render
 I documenti nella radice (manuali, overview tecnica, materiali per investitori,
 report delle iterazioni precedenti) sono materiale storico del progetto: per
 installazione, configurazione e deploy fa fede questo README.
+
+## Identità visiva
+
+Logo e landing seguono il linguaggio di [antherasystems.com](https://www.antherasystems.com):
+palette navy/blu, Space Grotesk / Inter / JetBrains Mono, gradiente del marchio
+ANTHERA. Il logo è un SVG vettoriale generato da `brand/generate_logo.py`;
+varianti, regole d'uso e rigenerazione sono in [`brand/README.md`](brand/README.md).
+Font e loghi sono serviti dall'applicazione stessa, senza CDN esterni.
 
 ## Licenza
 

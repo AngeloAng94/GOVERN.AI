@@ -76,7 +76,7 @@ export default function DashboardLayout() {
   };
 
   return (
-    <div className="w-full h-screen flex overflow-hidden bg-[#020617]" data-testid="dashboard-layout">
+    <div className="w-full h-screen flex overflow-hidden bg-[#070A16]" data-testid="dashboard-layout">
       {/* Mobile hamburger button */}
       <button
         onClick={() => setSidebarOpen(!sidebarOpen)}
@@ -99,7 +99,7 @@ export default function DashboardLayout() {
       <aside 
         className={`
           fixed md:relative left-0 top-0 h-full z-50 md:z-auto
-          flex-shrink-0 border-r border-slate-800 bg-[#020617] flex flex-col
+          flex-shrink-0 border-r border-slate-800 bg-[#070A16] flex flex-col
           transition-all duration-300 ease-in-out
           ${sidebarOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0'}
           ${sidebarCollapsed ? 'md:w-16 w-72' : 'md:w-64 w-72'}
@@ -111,7 +111,7 @@ export default function DashboardLayout() {
           {sidebarCollapsed ? (
             <Logo size="sm" variant="icon" />
           ) : (
-            <Logo size="md" variant="full" />
+            <Logo size={32} variant="compact" />
           )}
         </div>
         
@@ -223,7 +223,7 @@ export default function DashboardLayout() {
       {/* Main content */}
       <main 
         className={`
-          flex-1 overflow-y-auto bg-[#020617] p-6
+          flex-1 overflow-y-auto bg-[#070A16] p-6
           transition-all duration-300
           md:ml-0 ml-0
         `}

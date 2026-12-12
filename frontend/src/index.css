@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300;400;500;600;700&family=JetBrains+Mono:wght@300;400;500;600&display=swap');
+/* Fonts are self-hosted (@fontsource, imported in index.js): no external CDN. */
 
 @tailwind base;
 @tailwind components;
@@ -14,7 +14,7 @@ body {
   font-family: 'Inter', -apple-system, sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  background: #020617;
+  background: #070A16; /* Anthera navy */
   color: #F8FAFC;
 }
 
@@ -160,4 +160,78 @@ code, .font-mono {
 
 .animate-pulse-glow {
   animation: pulse-glow 2s ease-in-out infinite;
+}
+
+/* ── Anthera brand layer (aligned with antherasystems.com) ─────────────── */
+:root {
+  --anthera-navy: #070A16;
+  --anthera-navy-2: #0E1428;
+  --anthera-blue: #3B82F6;    /* oklch(0.63 0.19 260) */
+  --anthera-indigo: #6366F1;  /* oklch(0.55 0.22 280) */
+  --anthera-cyan: #22B8D8;    /* oklch(0.72 0.15 200) */
+}
+
+.font-display { font-family: 'Space Grotesk', sans-serif; }
+.font-mono-brand { font-family: 'JetBrains Mono', monospace; }
+
+.bg-anthera {
+  background: radial-gradient(ellipse 80% 60% at 50% 0%, #0E1428 0%, #070A16 70%);
+}
+
+.anthera-glow {
+  background:
+    radial-gradient(40% 50% at 30% 35%, rgba(59, 130, 246, 0.22) 0%, transparent 70%),
+    radial-gradient(35% 45% at 75% 30%, rgba(34, 184, 216, 0.14) 0%, transparent 70%),
+    radial-gradient(45% 50% at 55% 70%, rgba(99, 102, 241, 0.12) 0%, transparent 70%);
+  filter: blur(8px);
+}
+
+.anthera-card {
+  background: rgba(14, 20, 40, 0.72);
+  border: 1px solid rgba(148, 163, 184, 0.14);
+  border-radius: 1rem;
+  box-shadow: 0 10px 30px -12px rgba(0, 0, 0, 0.6);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+}
+
+.anthera-card-hover {
+  transition: border-color 0.3s ease, box-shadow 0.3s ease, transform 0.3s ease;
+}
+.anthera-card-hover:hover {
+  border-color: rgba(59, 130, 246, 0.45);
+  box-shadow: 0 0 40px rgba(59, 130, 246, 0.15);
+  transform: translateY(-2px);
+}
+
+.btn-anthera {
+  background: linear-gradient(135deg, #3B82F6, #6366F1);
+  color: #fff;
+  transition: box-shadow 0.3s ease, transform 0.3s ease;
+}
+.btn-anthera:hover {
+  box-shadow: 0 0 30px rgba(59, 130, 246, 0.4);
+  transform: translateY(-1px);
+}
+
+.gradient-text-anthera {
+  background: linear-gradient(135deg, #6FC3F6 0%, #3B82F6 45%, #6366F1 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+.section-divider {
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(59, 130, 246, 0.3), transparent);
+}
+
+/* Visible keyboard focus everywhere */
+a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible {
+  outline: 2px solid #6FC3F6;
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 }
