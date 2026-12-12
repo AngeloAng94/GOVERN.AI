@@ -10,6 +10,7 @@ import SiteFooter from "@/components/site/SiteFooter";
 import { useLanguage } from "@/contexts/LanguageContext";
 
 const ANTHERA_CONTACT = "https://www.antherasystems.com/contact";
+const DEMO_URL = "https://governai-demo-web.onrender.com";
 
 /* All landing copy lives here, in both languages. Keep it factual: no
    unverified numbers, no "real-time", no integrations that do not exist,
@@ -30,8 +31,10 @@ const COPY = {
     subtitle:
       "Un solo posto per sapere quali agenti AI usate, quanto sono rischiosi, quali policy li riguardano e cosa è stato deciso. Con una traccia di audit pronta da esportare per chi la deve verificare.",
     ctaPrimary: "Accedi al Control Plane",
+    ctaDemo: "PROVA AMBIENTE DEMO",
     ctaSecondary: "Come funziona",
     heroNote: "Accesso su invito: gli account li crea l'amministratore della tua organizzazione.",
+    demoNote: "Ambiente dimostrativo separato, con dati fittizi: esplora GOVERN.AI a pieno regime senza toccare l'ambiente reale.",
     mock: {
       tag: "Esempio illustrativo",
       registry: "Registro agenti",
@@ -121,8 +124,10 @@ const COPY = {
     subtitle:
       "One place to know which AI agents you use, how risky they are, which policies apply and what was decided. With an audit trail ready to export for whoever has to review it.",
     ctaPrimary: "Sign in to the Control Plane",
+    ctaDemo: "TRY THE DEMO ENVIRONMENT",
     ctaSecondary: "How it works",
     heroNote: "Access by invitation: accounts are created by your organisation's administrator.",
+    demoNote: "A separate demo environment with fictitious data: explore GOVERN.AI at full regime without touching the real environment.",
     mock: {
       tag: "Illustrative example",
       registry: "Agent registry",
@@ -302,12 +307,18 @@ export default function LandingPage() {
                 <Link to="/login" className="btn-anthera px-7 py-3.5 rounded-lg font-display font-semibold text-sm inline-flex items-center justify-center gap-2" data-testid="hero-cta-btn">
                   {t.ctaPrimary} <ArrowRight className="w-4 h-4" aria-hidden="true" />
                 </Link>
+                <a href={DEMO_URL} target="_blank" rel="noopener noreferrer" className="px-7 py-3.5 rounded-lg font-display font-semibold text-sm inline-flex items-center justify-center gap-2 border border-[#6FC3F6]/60 bg-[#6FC3F6]/10 text-[#BFE3FF] hover:bg-[#6FC3F6]/20 transition-colors" data-testid="hero-demo-btn">
+                  <Eye className="w-4 h-4" aria-hidden="true" /> {t.ctaDemo}
+                </a>
                 <a href="#come-funziona" className="px-7 py-3.5 rounded-lg font-display font-semibold text-sm inline-flex items-center justify-center border border-[#3B82F6]/40 text-[#9CCBFF] hover:bg-[#3B82F6]/10 transition-colors" data-testid="hero-secondary-btn">
                   {t.ctaSecondary}
                 </a>
               </div>
               <p className="flex items-start gap-2 text-sm text-slate-400 mt-6">
                 <KeyRound className="w-4 h-4 mt-0.5 text-[#6FC3F6] shrink-0" aria-hidden="true" /> {t.heroNote}
+              </p>
+              <p className="flex items-start gap-2 text-sm text-slate-400 mt-2">
+                <Info className="w-4 h-4 mt-0.5 text-[#6FC3F6] shrink-0" aria-hidden="true" /> {t.demoNote}
               </p>
             </div>
             <HeroMockup m={t.mock} />
