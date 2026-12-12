@@ -4,6 +4,7 @@ Generates PDF and CSV exports for audit logs and compliance reports
 """
 
 import io
+from pathlib import Path
 import csv
 from datetime import datetime
 from typing import List, Dict, Any, Optional
@@ -19,7 +20,7 @@ from reportlab.lib.enums import TA_LEFT, TA_CENTER, TA_RIGHT
 
 # Color definitions matching GOVERN.AI design system
 COLORS = {
-    "bg_dark": colors.HexColor("#020617"),
+    "bg_dark": colors.HexColor("#070A16"),  # Anthera navy
     "bg_card": colors.HexColor("#0f172a"),
     "bg_row_even": colors.HexColor("#0f172a"),
     "bg_row_odd": colors.HexColor("#1a2744"),
@@ -36,6 +37,26 @@ COLORS = {
     "blue": colors.HexColor("#3b82f6"),
 }
 
+
+
+# Brand lockup (rendered from frontend/public/brand/governai-logo.svg by
+# brand/render_png.js). Served from the repository, never from a CDN.
+LOGO_PATH = Path(__file__).parent / "assets" / "governai-logo.png"
+
+
+def draw_brand(canvas_obj, x: float, page_height: float, subtitle: str) -> None:
+    """GOVERN.AI logo + subtitle in the dark page header (falls back to text)."""
+    if LOGO_PATH.exists():
+        h = 30
+        w = h * 560 / 160
+        canvas_obj.drawImage(str(LOGO_PATH), x, page_height - 52, width=w, height=h, mask="auto")
+    else:
+        canvas_obj.setFillColor(COLORS["text_white"])
+        canvas_obj.setFont("Helvetica-Bold", 24)
+        canvas_obj.drawString(x, page_height - 40, "GOVERN.AI")
+    canvas_obj.setFillColor(COLORS["text_muted"])
+    canvas_obj.setFont("Helvetica", 9)
+    canvas_obj.drawString(x, page_height - 66, subtitle)
 
 def get_outcome_color(outcome: str) -> colors.HexColor:
     """Get color for audit outcome"""
@@ -169,14 +190,7 @@ class AuditPDFBuilder:
         canvas.setFillColor(COLORS["bg_dark"])
         canvas.rect(0, self.page_height - 80, self.page_width, 80, fill=1, stroke=0)
         
-        # Header text - left
-        canvas.setFillColor(COLORS["text_white"])
-        canvas.setFont("Helvetica-Bold", 24)
-        canvas.drawString(self.margin, self.page_height - 40, "GOVERN.AI")
-        
-        canvas.setFillColor(COLORS["text_muted"])
-        canvas.setFont("Helvetica", 10)
-        canvas.drawString(self.margin, self.page_height - 55, "Sovereign Control Plane for Enterprise AI")
+        draw_brand(canvas, self.margin, self.page_height, "Sovereign Control Plane for AI agents")
         
         # Header text - right
         canvas.setFillColor(COLORS["text_white"])
@@ -198,7 +212,7 @@ class AuditPDFBuilder:
         
         canvas.setFillColor(COLORS["text_dim"])
         canvas.setFont("Helvetica", 7)
-        canvas.drawString(self.margin, 22, "GOVERN.AI — Confidential")
+        canvas.drawString(self.margin, 22, "GOVERN.AI by Anthera Systems — Confidential")
         canvas.drawCentredString(self.page_width / 2, 22, f"Page {doc.page}")
         canvas.drawRightString(self.page_width - self.margin, 22, f"Generated {datetime.now().strftime('%d/%m/%Y %H:%M:%S')}")
         
@@ -433,14 +447,7 @@ class CompliancePDFBuilder:
         canvas.setFillColor(COLORS["bg_dark"])
         canvas.rect(0, self.page_height - 80, self.page_width, 80, fill=1, stroke=0)
         
-        # Header text
-        canvas.setFillColor(COLORS["text_white"])
-        canvas.setFont("Helvetica-Bold", 24)
-        canvas.drawString(self.margin, self.page_height - 40, "GOVERN.AI")
-        
-        canvas.setFillColor(COLORS["text_muted"])
-        canvas.setFont("Helvetica", 10)
-        canvas.drawString(self.margin, self.page_height - 55, "Sovereign Control Plane for Enterprise AI")
+        draw_brand(canvas, self.margin, self.page_height, "Sovereign Control Plane for AI agents")
         
         canvas.setFillColor(COLORS["text_white"])
         canvas.setFont("Helvetica-Bold", 14)
@@ -459,7 +466,7 @@ class CompliancePDFBuilder:
         
         canvas.setFillColor(COLORS["text_dim"])
         canvas.setFont("Helvetica", 7)
-        canvas.drawString(self.margin, 22, "GOVERN.AI — Confidential")
+        canvas.drawString(self.margin, 22, "GOVERN.AI by Anthera Systems — Confidential")
         canvas.drawCentredString(self.page_width / 2, 22, f"Page {doc.page}")
         canvas.drawRightString(self.page_width - self.margin, 22, f"Generated {datetime.now().strftime('%d/%m/%Y %H:%M:%S')}")
         
@@ -645,13 +652,7 @@ class SoxReportPDFBuilder:
         canvas_obj.setFillColor(COLORS["bg_dark"])
         canvas_obj.rect(0, self.page_height - 80, self.page_width, 80, fill=1, stroke=0)
 
-        canvas_obj.setFillColor(COLORS["text_white"])
-        canvas_obj.setFont("Helvetica-Bold", 24)
-        canvas_obj.drawString(self.margin, self.page_height - 40, "GOVERN.AI")
-
-        canvas_obj.setFillColor(COLORS["text_muted"])
-        canvas_obj.setFont("Helvetica", 10)
-        canvas_obj.drawString(self.margin, self.page_height - 55, "SOX Section 404 — Internal Controls Assessment")
+        draw_brand(canvas_obj, self.margin, self.page_height, "SOX Section 404 — Internal Controls Assessment")
 
         canvas_obj.setFillColor(COLORS["text_white"])
         canvas_obj.setFont("Helvetica-Bold", 14)
@@ -669,7 +670,7 @@ class SoxReportPDFBuilder:
         canvas_obj.line(self.margin, 35, self.page_width - self.margin, 35)
         canvas_obj.setFillColor(COLORS["text_dim"])
         canvas_obj.setFont("Helvetica", 7)
-        canvas_obj.drawString(self.margin, 22, "GOVERN.AI — SOX Section 404 — Confidential")
+        canvas_obj.drawString(self.margin, 22, "GOVERN.AI by Anthera Systems — SOX Section 404 — Confidential")
         canvas_obj.drawCentredString(self.page_width / 2, 22, f"Page {doc.page}")
         canvas_obj.drawRightString(self.page_width - self.margin, 22, f"FY {datetime.now().year}")
         canvas_obj.restoreState()
