@@ -39,7 +39,7 @@ Funzionalità presenti nel codice e coperte dai test:
   controllo, Audit Readiness Score, report JSON/PDF.
 - **Audit trail** degli eventi registrati dalla piattaforma (login riusciti e
   falliti, creazione/modifica/cancellazione di agenti e policy, risoluzione
-  conflitti, aggiornamenti di compliance e dei controlli SOX, domande ad ARIA), con filtri ed
+  conflitti, aggiornamenti di compliance e dei controlli SOX, uso di ARIA senza il testo delle domande), con filtri ed
   **export CSV/PDF**.
 - **ARIA**, assistente normativo su LLM (OpenAI tramite litellm; opzionale
   "Sovereign mode" con Apertus via Public AI). Funziona solo con una chiave API
@@ -58,11 +58,11 @@ Cosa **non** fa, per evitare equivoci:
   conteggio ufficiale degli articoli.
 - **Nessun monitoraggio in tempo reale** e nessuna intercettazione delle azioni
   degli agenti: le policy sono documentali, il campo "enforcement" descrive la
-  modalità prevista ma la piattaforma non blocca né filtra chiamate. Non esiste
-  un'API di ingestion per eventi provenienti dagli agenti.
-- ARIA mostra la risposta progressivamente (Server-Sent Events), ma il testo è
-  generato per intero dall'LLM prima dell'invio.
-- Single-tenant: un'installazione = un'organizzazione.
+  modalità prevista ma la piattaforma non blocca né filtra chiamate.
+- **Nessun connettore pronto** per gli eventi degli agenti: esiste solo un'API
+  predisposta, spenta di default (vedi "Eventi dagli agenti").
+- L'AI serve solo ad ARIA: score, conflitti tra policy e permessi sono calcolati
+  da codice deterministico.
 
 ### Dati demo
 
@@ -193,6 +193,38 @@ Nessuna credenziale è predefinita. Due modi:
 Gli altri utenti li crea un admin con `POST /api/auth/register` (ruoli `admin`,
 `dpo`, `auditor`, `viewer`; password di almeno 10 caratteri).
 
+## Organizzazioni (aziende)
+
+Un'istanza può ospitare più aziende, isolate tra loro: ogni record appartiene a
+un'organizzazione e ogni richiesta vede solo quella dell'utente collegato, letta
+dal database e non dal browser.
+
+- Aggiornando un'istanza esistente, tutti i dati e gli utenti già presenti
+  passano all'organizzazione iniziale (`default`). Nulla viene cancellato.
+- L'utente creato da `ADMIN_USERNAME` è l'**amministratore di piattaforma**: può
+  elencare e creare aziende, ma non vede i loro dati.
+- Gli altri amministratori gestiscono solo gli utenti della propria azienda.
+
+Non c'è ancora una schermata per creare aziende: si usa l'API.
+
+```bash
+curl -s -c cookie.txt -H 'Content-Type: application/json' -d '{"username":"admin","password":"<password>"}' https://<host>/api/auth/login
+```
+
+```bash
+curl -s -b cookie.txt -H 'Content-Type: application/json' -d '{"name":"<azienda>","admin_username":"<utente>","admin_email":"<email>","admin_password":"<password>"}' https://<host>/api/organizations
+```
+
+## Eventi dagli agenti (predisposizione)
+
+Un agente può inviare i propri eventi con una chiave API dedicata. È una
+**predisposizione**: spenta di default, senza connettori pronti, e gli eventi
+non modificano gli score. Contratto completo ed esempi in
+[`docs/agent-events-api.md`](docs/agent-events-api.md).
+
+Per attivarla servono `INGESTION_ENABLED=true` e `AUDIT_CHAIN_KEY` (32+
+caratteri casuali).
+
 ## Variabili d'ambiente
 
 L'elenco completo, con descrizioni, è in [`.env.example`](.env.example). Nessun
@@ -215,6 +247,10 @@ backend si rifiuta di partire con un messaggio esplicito.
 | `LOGIN_RATE_LIMIT` / `LOGIN_USER_RATE_LIMIT` | no | Limiti di login per IP (default `5/minute`) e per username (default `10/15minutes`) |
 | `REDIS_URL` | no | Storage condiviso per il rate limiting; senza, in memoria |
 | `PORT` / `WEB_CONCURRENCY` | no | Porta e numero di worker dell'immagine Docker (default 8001 e 1) |
+| `DEFAULT_ORG_NAME` | no | Nome visualizzato della prima organizzazione |
+| `INGESTION_ENABLED` | no (default `false`) | Accetta eventi dagli agenti |
+| `AUDIT_CHAIN_KEY` | solo con `INGESTION_ENABLED=true` | Firma il registro degli eventi (32+ caratteri). Se cambia, gli eventi già salvati non sono più verificabili |
+| `INGEST_RATE_LIMIT` | no (default `60/minute`) | Richieste per chiave API |
 | `OPENAI_API_KEY`, `LLM_MODEL` | no | Provider LLM di ARIA |
 | `LLM_SOVEREIGN_ENABLED`, `PUBLICAI_API_KEY` | no | Sovereign mode (Apertus) |
 | `REACT_APP_BACKEND_URL` | no (frontend, al build) | URL base delle API; vuoto = stessa origine (`/api`) |
@@ -232,7 +268,17 @@ backend si rifiuta di partire con un messaggio esplicito.
 - CORS solo verso origini esplicite; `*` viene rifiutato all'avvio.
 - Header di sicurezza (`X-Frame-Options`, `X-Content-Type-Options`,
   `Referrer-Policy`, `Permissions-Policy`).
-- Lo storico chat di ARIA è visibile solo all'utente che l'ha creato.
+- **Isolamento tra aziende**: le route non accedono mai al database direttamente,
+  ma tramite `tenancy.py`, che aggiunge l'organizzazione a ogni lettura e scrittura.
+- Tutti gli endpoint hanno un limite di frequenza per utente (non per indirizzo,
+  che è falsificabile). In memoria per processo, o condiviso con `REDIS_URL`.
+- Lo storico chat di ARIA è visibile solo all'utente che l'ha creato. Al provider
+  AI vanno solo la domanda e gli ultimi 6 messaggi della conversazione, dopo aver
+  oscurato email, telefoni, IBAN, carte, codici fiscali e credenziali. I nomi di
+  persona **non** vengono riconosciuti. Nessun dato della piattaforma entra nei
+  prompt e il testo delle domande non finisce né nell'audit né nei log.
+- Se il modello Sovereign non risponde, ARIA ripiega su OpenAI e lo dichiara nella
+  risposta; se nessun provider risponde, l'errore è esplicito.
 - Nessuno script di terze parti o di analytics nel frontend.
 
 ## Test
@@ -253,7 +299,10 @@ database `governai_test_<casuale>` che viene cancellato alla fine, segreti
 casuali e utenti/dati demo. I test coprono autenticazione e cookie di sessione,
 permessi dei quattro ruoli, rate limiting, CORS, controlli di configurazione,
 CRUD di agenti e policy, audit ed export, compliance, wizard SOX, motore dei
-conflitti e motore di scoring.
+conflitti e motore di scoring. Inoltre: isolamento tra due aziende su ogni
+endpoint, ruolo minimo di **ogni** route (un endpoint nuovo non dichiarato fa
+fallire i test), aggiornamento di un database esistente, ingestion degli eventi
+e, con un finto provider AI locale, cosa ARIA invia all'esterno.
 
 I due test che chiamano davvero un LLM vengono **saltati** se mancano
 `OPENAI_API_KEY` / `PUBLICAI_API_KEY`, e il riepilogo lo segnala con un avviso
@@ -359,7 +408,9 @@ Gruppi principali:
 | Compliance | `GET /api/compliance`, `PUT /api/compliance/{id}`, `GET /api/compliance/export/pdf` |
 | Score | `GET /api/score/overview`, `/agents`, `/agents/{id}`, `/standards`, `/history`, `/insights` |
 | SOX 404 | `GET /api/sox/controls`, `PATCH /api/sox/controls/{id}`, `GET /api/sox/readiness-score`, `/report`, `/report/pdf` |
-| ARIA | `POST /api/chat`, `GET /api/chat/stream`, `GET /api/chat/history/{session_id}` |
+| ARIA | `POST /api/chat`, `GET /api/chat/history/{session_id}` |
+| Organizzazioni | `GET/POST /api/organizations` (solo amministratore di piattaforma) |
+| Eventi agenti | `POST /api/ingest/v1/events` (chiave agente), `GET /api/ingest/status`, `GET/POST /api/ingest/keys`, `DELETE /api/ingest/keys/{id}`, `GET /api/agent-events`, `GET /api/agent-events/verify` |
 | Altro | `GET /api/health`, `GET /api/meta`, `GET /api/dashboard/stats`, `GET/POST /api/settings/ai-mode` |
 
 ## Ruoli

@@ -3,19 +3,21 @@ from fastapi.responses import StreamingResponse
 from datetime import datetime, timezone
 import io
 
-from database import db
+from tenancy import TenantDB
 from models import AuditLog, AuditOutcome, RiskLevel, SoxControlUpdate
-from routes.auth import require_role
-from rate_limiter import limiter
+from routes.auth import require_role, tenant_db
+from rate_limiter import limiter, READ_LIMIT, WRITE_LIMIT, HEAVY_LIMIT
+from organizations import public_org
 from exporters import generate_sox_report_pdf
 
 router = APIRouter(prefix="/api/sox", tags=["sox-wizard"])
 
 
 @router.get("/controls")
-async def list_sox_controls(user: dict = Depends(require_role("viewer"))):
+@limiter.limit(READ_LIMIT)
+async def list_sox_controls(request: Request, user: dict = Depends(require_role("viewer")), tdb: TenantDB = Depends(tenant_db)):
     """Return all SOX controls grouped by domain."""
-    controls = await db.sox_controls.find({}, {"_id": 0}).to_list(200)
+    controls = await tdb.sox_controls.find({}).to_list(200)
 
     domain_map = {}
     for c in controls:
@@ -48,13 +50,15 @@ async def list_sox_controls(user: dict = Depends(require_role("viewer"))):
 
 
 @router.patch("/controls/{control_id}")
+@limiter.limit(WRITE_LIMIT)
 async def update_sox_control(
+    request: Request,
     control_id: str,
     data: SoxControlUpdate,
-    user: dict = Depends(require_role("auditor")),
+    user: dict = Depends(require_role("auditor")), tdb: TenantDB = Depends(tenant_db),
 ):
     """Update a single SOX control and create an audit log."""
-    existing = await db.sox_controls.find_one({"id": control_id}, {"_id": 0})
+    existing = await tdb.sox_controls.find_one({"id": control_id})
     if not existing:
         raise HTTPException(status_code=404, detail="Control not found")
 
@@ -64,7 +68,7 @@ async def update_sox_control(
     if update.get("status") == "completed" and existing.get("status") != "completed":
         update["completed_date"] = datetime.now(timezone.utc).isoformat()
 
-    await db.sox_controls.update_one({"id": control_id}, {"$set": update})
+    await tdb.sox_controls.update_one({"id": control_id}, update)
 
     # Audit log
     new_status = update.get("status", existing.get("status"))
@@ -77,15 +81,16 @@ async def update_sox_control(
         user=user["username"],
         agent_name="SOX Internal Control Auditor",
     )
-    await db.audit_logs.insert_one(log.model_dump())
+    await tdb.audit_logs.insert_one(log.model_dump())
 
-    return await db.sox_controls.find_one({"id": control_id}, {"_id": 0})
+    return await tdb.sox_controls.find_one({"id": control_id})
 
 
 @router.get("/readiness-score")
-async def readiness_score(user: dict = Depends(require_role("viewer"))):
+@limiter.limit(HEAVY_LIMIT)
+async def readiness_score(request: Request, user: dict = Depends(require_role("viewer")), tdb: TenantDB = Depends(tenant_db)):
     """Calculate audit readiness score weighted by risk level."""
-    controls = await db.sox_controls.find({}, {"_id": 0}).to_list(200)
+    controls = await tdb.sox_controls.find({}).to_list(200)
     if not controls:
         return {"overall_score": 0, "label": "NOT READY", "label_color": "red",
                 "gap_to_ready": 80, "priority_controls": [], "domain_scores": {},
@@ -155,9 +160,10 @@ async def readiness_score(user: dict = Depends(require_role("viewer"))):
 
 
 @router.get("/report")
-async def sox_report_json(user: dict = Depends(require_role("viewer"))):
+@limiter.limit(HEAVY_LIMIT)
+async def sox_report_json(request: Request, user: dict = Depends(require_role("viewer")), tdb: TenantDB = Depends(tenant_db)):
     """Generate SOX Section 404 report as structured JSON."""
-    controls = await db.sox_controls.find({}, {"_id": 0}).to_list(200)
+    controls = await tdb.sox_controls.find({}).to_list(200)
 
     domain_map = {}
     for c in controls:
@@ -190,7 +196,7 @@ async def sox_report_json(user: dict = Depends(require_role("viewer"))):
     return {
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "fiscal_year": str(datetime.now().year),
-        "organization": "GOVERN.AI Enterprise",
+        "organization": (await public_org(tdb.org_id))["name"],
         "overall_status": overall_status,
         "overall_pct": overall_pct,
         "domains": domains,
@@ -209,10 +215,10 @@ async def sox_report_json(user: dict = Depends(require_role("viewer"))):
 @limiter.limit("5/minute")
 async def sox_report_pdf(
     request: Request,
-    user: dict = Depends(require_role("dpo")),
+    user: dict = Depends(require_role("dpo")), tdb: TenantDB = Depends(tenant_db),
 ):
     """Generate SOX Section 404 PDF report."""
-    controls = await db.sox_controls.find({}, {"_id": 0}).to_list(200)
+    controls = await tdb.sox_controls.find({}).to_list(200)
     pdf_bytes = generate_sox_report_pdf(controls)
     filename = f"SOX_404_Report_{datetime.now().strftime('%Y%m%d_%H%M%S')}.pdf"
     return StreamingResponse(

@@ -1,10 +1,10 @@
 import React, { useState, useRef, useEffect } from "react";
+import axios from "axios";
 import { useLanguage } from "@/contexts/LanguageContext";
-import { Shield, Send, User, Loader2, MessageSquare } from "lucide-react";
+import { Shield, Send, User, Loader2, MessageSquare, AlertTriangle } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { toast } from "sonner";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 
@@ -16,76 +16,51 @@ export default function AssistantPage() {
   const [messages, setMessages] = useState([]);
   const [input, setInput] = useState("");
   const [isStreaming, setIsStreaming] = useState(false);
-  const [streamingMessage, setStreamingMessage] = useState("");
+  const [ai, setAi] = useState(null); // provider state, null until known
   const [sessionId] = useState(() => `session_${Date.now()}`);
   const scrollRef = useRef(null);
-  const eventSourceRef = useRef(null);
 
   useEffect(() => {
     if (scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
-  }, [messages, streamingMessage]);
+  }, [messages, isStreaming]);
 
-  // Cleanup EventSource on unmount
   useEffect(() => {
-    return () => {
-      if (eventSourceRef.current) eventSourceRef.current.close();
-    };
+    axios.get(`${API}/settings/ai-mode`).then(res => setAi(res.data)).catch(() => setAi(null));
   }, []);
+  const unavailable = ai?.ai_available === false;
 
-  const sendMessage = () => {
-    if (!input.trim() || isStreaming || input.trim().length < 5 || input.length > MAX_CHARS) return;
+  const errorText = (code) => {
+    const it = lang === "it";
+    if (code === "ai_not_configured") return it
+      ? "ARIA non è attiva su questa istanza: manca la chiave del provider AI. La domanda non è stata inviata."
+      : "ARIA is not enabled on this instance: the AI provider key is missing. Your question was not sent.";
+    if (code === "ai_unavailable") return it
+      ? "Il provider AI non ha risposto. Nessuna risposta è stata generata: riprova tra poco."
+      : "The AI provider did not answer. No answer was generated: try again shortly.";
+    if (code === 429) return it
+      ? "Troppe domande in poco tempo. Attendi un minuto e riprova."
+      : "Too many questions in a short time. Wait a minute and try again.";
+    return it ? "Domanda non inviata: errore di connessione." : "Question not sent: connection error.";
+  };
 
-    const userMsg = input.trim();
-    setMessages(prev => [...prev, { role: "user", content: userMsg }]);
+  const sendMessage = async () => {
+    if (isStreaming || unavailable || input.trim().length < 5 || input.length > MAX_CHARS) return;
+    const question = input.trim();
+    setMessages(prev => [...prev, { role: "user", content: question }]);
     setInput("");
     setIsStreaming(true);
-    setStreamingMessage("");
-
-    // Authenticated by the session cookie (no token in the URL).
-    const params = new URLSearchParams({
-      message: userMsg,
-      session_id: sessionId,
-    });
-
-    const url = `${API}/chat/stream?${params}`;
-
-    if (eventSourceRef.current) eventSourceRef.current.close();
-
-    eventSourceRef.current = new EventSource(url, { withCredentials: true });
-    let fullResponse = "";
-
-    eventSourceRef.current.onmessage = (event) => {
-      if (event.data === "[DONE]") {
-        eventSourceRef.current.close();
-        setIsStreaming(false);
-        setMessages(prev => [...prev, { role: "assistant", content: fullResponse }]);
-        setStreamingMessage("");
-        return;
-      }
-
-      if (event.data.startsWith("ERROR:")) {
-        eventSourceRef.current.close();
-        setIsStreaming(false);
-        setStreamingMessage("");
-        toast.error(lang === "it" ? "ARIA non disponibile. Riprova." : "ARIA unavailable. Please retry.");
-        return;
-      }
-
-      // Unescape newlines from SSE
-      const chunk = event.data.replace(/\\n/g, "\n");
-      fullResponse += chunk;
-      setStreamingMessage(fullResponse);
-    };
-
-    eventSourceRef.current.onerror = () => {
-      eventSourceRef.current.close();
+    try {
+      // POST: the question never ends up in a URL (and therefore in server logs).
+      const { data } = await axios.post(`${API}/chat`, { message: question, session_id: sessionId });
+      setMessages(prev => [...prev, { role: "assistant", content: data.response, meta: data }]);
+    } catch (err) {
+      const status = err.response?.status;
+      const detail = err.response?.data?.detail;
+      setMessages(prev => [...prev, { role: "error", content: errorText(status === 429 ? 429 : detail) }]);
+      if (detail === "ai_not_configured") setAi(prev => ({ ...prev, ai_available: false }));
+    } finally {
       setIsStreaming(false);
-      if (fullResponse) {
-        setMessages(prev => [...prev, { role: "assistant", content: fullResponse }]);
-      }
-      setStreamingMessage("");
-      toast.error(lang === "it" ? "Connessione interrotta. Riprova." : "Connection interrupted. Please retry.");
-    };
+    }
   };
 
   const handleKeyDown = (e) => {
@@ -127,6 +102,15 @@ export default function AssistantPage() {
         </p>
       </div>
 
+      {unavailable && (
+        <div role="status" className="mb-4 flex items-start gap-2 p-3 rounded-sm border border-amber-900/50 bg-amber-950/20 text-amber-200 text-sm" data-testid="aria-unavailable">
+          <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" />
+          {lang === "it"
+            ? "ARIA non è attiva: su questa istanza non è configurato un provider AI. Le altre funzioni, compresi score e conflitti tra policy, non usano l'AI e funzionano normalmente."
+            : "ARIA is not enabled: no AI provider is configured on this instance. Everything else, scores and policy conflicts included, does not use AI and works normally."}
+        </div>
+      )}
+
       <Card className="flex-1 bg-slate-900/40 backdrop-blur-md border-slate-800 rounded-sm flex flex-col overflow-hidden" data-testid="chat-card">
         <div ref={scrollRef} className="flex-1 overflow-y-auto p-4 space-y-4">
           {messages.length === 0 && !isStreaming && (
@@ -157,7 +141,11 @@ export default function AssistantPage() {
             </div>
           )}
 
-          {messages.map((msg, i) => (
+          {messages.map((msg, i) => msg.role === "error" ? (
+            <div key={i} role="alert" className="flex items-start gap-2 text-sm text-red-300 bg-red-950/30 border border-red-900/50 rounded-sm p-3" data-testid={`chat-msg-${i}`}>
+              <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" /> {msg.content}
+            </div>
+          ) : (
             <div key={i} className={`flex gap-3 ${msg.role === "user" ? "justify-end" : ""}`} data-testid={`chat-msg-${i}`}>
               {msg.role === "assistant" && (
                 <div className="w-8 h-8 rounded-sm bg-blue-500/10 border border-blue-500/30 flex items-center justify-center shrink-0">
@@ -166,6 +154,15 @@ export default function AssistantPage() {
               )}
               <div className={`max-w-[75%] rounded-sm p-4 ${msg.role === "user" ? "bg-blue-600/20 border border-blue-500/30" : "bg-slate-800/50 border border-slate-700"}`}>
                 {msg.role === "user" ? <p className="text-sm text-slate-200">{msg.content}</p> : <ReactMarkdown remarkPlugins={[remarkGfm]} components={mdComponents}>{msg.content}</ReactMarkdown>}
+                {msg.meta && (
+                  <p className={`text-[11px] mt-2 pt-2 border-t border-slate-700 ${msg.meta.fallback ? "text-amber-300" : "text-slate-400"}`} data-testid={`chat-meta-${i}`}>
+                    {lang === "it" ? "Risposta generata da " : "Answer generated by "}{msg.meta.model}
+                    {msg.meta.fallback && (lang === "it" ? " (ripiego: il modello Sovereign non era disponibile)" : " (fallback: the Sovereign model was not available)")}
+                    {msg.meta.redactions > 0 && (lang === "it"
+                      ? ` · ${msg.meta.redactions} dati sensibili oscurati prima dell'invio`
+                      : ` · ${msg.meta.redactions} sensitive items masked before sending`)}
+                  </p>
+                )}
               </div>
               {msg.role === "user" && (
                 <div className="w-8 h-8 rounded-sm bg-slate-700 flex items-center justify-center shrink-0"><User className="w-4 h-4 text-slate-300" /></div>
@@ -173,23 +170,8 @@ export default function AssistantPage() {
             </div>
           ))}
 
-          {/* Streaming message */}
-          {isStreaming && streamingMessage && (
-            <div className="flex gap-3" data-testid="chat-streaming">
-              <div className="w-8 h-8 rounded-sm bg-blue-500/10 border border-blue-500/30 flex items-center justify-center shrink-0">
-                <Shield className="w-4 h-4 text-blue-400" />
-              </div>
-              <div className="max-w-[75%] rounded-sm p-4 bg-slate-800/50 border border-slate-700">
-                <ReactMarkdown remarkPlugins={[remarkGfm]} components={mdComponents}>
-                  {streamingMessage}
-                </ReactMarkdown>
-                <span className="inline-block w-2 h-4 bg-blue-400 ml-1 animate-pulse" />
-              </div>
-            </div>
-          )}
-
-          {/* Loading indicator before first chunk */}
-          {isStreaming && !streamingMessage && (
+          {/* Waiting for the answer */}
+          {isStreaming && (
             <div className="flex gap-3" data-testid="chat-loading">
               <div className="w-8 h-8 rounded-sm bg-blue-500/10 border border-blue-500/30 flex items-center justify-center shrink-0"><Shield className="w-4 h-4 text-blue-400" /></div>
               <div className="bg-slate-800/50 border border-slate-700 rounded-sm p-4 flex items-center gap-2">
@@ -208,10 +190,10 @@ export default function AssistantPage() {
                 className="bg-slate-950 border-slate-800 text-slate-200 rounded-sm flex-1 focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
                 placeholder={lang === "it" ? "Chiedi ad ARIA sulla compliance EU AI Act, GDPR, DORA, NIS2..." : "Ask ARIA about EU AI Act, GDPR, DORA, NIS2 compliance..."}
                 value={input} onChange={e => setInput(e.target.value.slice(0, MAX_CHARS))}
-                onKeyDown={handleKeyDown} disabled={isStreaming} maxLength={MAX_CHARS}
+                onKeyDown={handleKeyDown} disabled={isStreaming || unavailable} maxLength={MAX_CHARS}
                 data-testid="chat-input"
               />
-              <Button onClick={sendMessage} disabled={!input.trim() || isStreaming || isTooShort || charCount > MAX_CHARS}
+              <Button onClick={sendMessage} disabled={!input.trim() || isStreaming || unavailable || isTooShort || charCount > MAX_CHARS}
                 className="bg-blue-600 hover:bg-blue-500 text-white rounded-sm px-4" data-testid="chat-send-btn">
                 {isStreaming ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
               </Button>
@@ -226,7 +208,11 @@ export default function AssistantPage() {
             </div>
           </div>
           <div className="px-4 pb-3">
-            <p className="text-[10px] font-mono text-slate-700 text-center">Powered by GOVERN.AI</p>
+            <p className="text-[11px] text-slate-400 text-center">
+              {lang === "it"
+                ? "Le domande vengono inviate a un provider AI esterno: non inserire dati personali. Le risposte possono contenere errori e non sono un parere legale."
+                : "Questions are sent to an external AI provider: do not enter personal data. Answers may contain mistakes and are not legal advice."}
+            </p>
           </div>
         </div>
       </Card>

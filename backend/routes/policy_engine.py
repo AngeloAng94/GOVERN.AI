@@ -1,13 +1,14 @@
-from fastapi import APIRouter, HTTPException, Depends
+from fastapi import APIRouter, HTTPException, Depends, Request
 from datetime import datetime, timezone
 import hashlib
 
-from database import db
+from tenancy import TenantDB
 from models import (
     PolicyConflict, ConflictType, ConflictSeverity,
     ConflictResolution, AuditLog, AuditOutcome, RiskLevel,
 )
-from routes.auth import require_role
+from routes.auth import require_role, tenant_db
+from rate_limiter import limiter, READ_LIMIT, HEAVY_LIMIT
 
 GUIDANCE = {
     "action_conflict": {
@@ -64,10 +65,10 @@ def stable_conflict_id(conflict_type: str, policy_ids: list, agent_ids: list) ->
     return hashlib.sha256(key.encode()).hexdigest()[:16]
 
 
-async def detect_conflicts() -> list:
+async def detect_conflicts(tdb: TenantDB) -> list:
     """Run all conflict detection rules against live data."""
-    policies = await db.policies.find({"status": "active"}, {"_id": 0}).to_list(1000)
-    agents = await db.agents.find({"status": "active"}, {"_id": 0}).to_list(1000)
+    policies = await tdb.policies.find({"status": "active"}).to_list(1000)
+    agents = await tdb.agents.find({"status": "active"}).to_list(1000)
     conflicts = []
 
     agent_map = {a["id"]: a for a in agents}
@@ -209,9 +210,10 @@ async def detect_conflicts() -> list:
 
 
 @router.get("/conflicts")
-async def get_conflicts(user: dict = Depends(require_role("auditor"))):
-    """Run real-time conflict detection scan on all active policies."""
-    conflicts = await detect_conflicts()
+@limiter.limit(HEAVY_LIMIT)
+async def get_conflicts(request: Request, user: dict = Depends(require_role("auditor")), tdb: TenantDB = Depends(tenant_db)):
+    """Run the conflict detection scan on all active policies."""
+    conflicts = await detect_conflicts(tdb)
 
     # Save scan to history
     scan_doc = {
@@ -225,7 +227,7 @@ async def get_conflicts(user: dict = Depends(require_role("auditor"))):
         cs = c.severity.value
         scan_doc["by_type"][ct] = scan_doc["by_type"].get(ct, 0) + 1
         scan_doc["by_severity"][cs] = scan_doc["by_severity"].get(cs, 0) + 1
-    await db.conflict_scans.insert_one(scan_doc)
+    await tdb.conflict_scans.insert_one(scan_doc)
 
     # Build summary
     agents_impacted = set()
@@ -254,33 +256,36 @@ async def get_conflicts(user: dict = Depends(require_role("auditor"))):
 
 
 @router.post("/conflicts/{conflict_id}/resolve")
+@limiter.limit(HEAVY_LIMIT)
 async def resolve_conflict(
+    request: Request,
     conflict_id: str,
     body: ConflictResolution,
-    user: dict = Depends(require_role("dpo")),
+    user: dict = Depends(require_role("dpo")), tdb: TenantDB = Depends(tenant_db),
 ):
     """Resolve a conflict with mandatory notes and audit trail."""
     now = datetime.now(timezone.utc).isoformat()
 
-    # Save resolution
-    await db.resolved_conflicts.update_one(
+    # Only a conflict that exists in the caller's own organization can be resolved.
+    conflict_match = next((c for c in await detect_conflicts(tdb) if c.id == conflict_id), None)
+    if not conflict_match:
+        raise HTTPException(status_code=404, detail="Conflict not found")
+
+    # Who resolved it comes from the session, never from the request body.
+    await tdb.resolved_conflicts.update_one(
         {"id": conflict_id},
-        {"$set": {
+        {
             "id": conflict_id,
             "resolved": True,
             "resolved_at": now,
-            "resolved_by": body.resolved_by,
+            "resolved_by": user["username"],
             "resolution_notes": body.resolution_notes,
-        }},
+        },
         upsert=True,
     )
 
-    # Look up conflict details for audit log context
-    # Run a quick scan to find the conflict by id
-    all_conflicts = await detect_conflicts()
-    conflict_match = next((c for c in all_conflicts if c.id == conflict_id), None)
-    policy_names_str = ", ".join(conflict_match.policy_names) if conflict_match else conflict_id
-    severity_val = conflict_match.severity.value if conflict_match else "medium"
+    policy_names_str = ", ".join(conflict_match.policy_names) or conflict_id
+    severity_val = conflict_match.severity.value
     risk_map = {"critical": RiskLevel.critical, "high": RiskLevel.high, "medium": RiskLevel.medium, "low": RiskLevel.low}
 
     # Audit log
@@ -290,27 +295,29 @@ async def resolve_conflict(
         outcome=AuditOutcome.allowed,
         details=body.resolution_notes,
         risk_level=risk_map.get(severity_val, RiskLevel.medium),
-        user=body.resolved_by,
+        user=user["username"],
         agent_name="Policy Engine",
     )
-    await db.audit_logs.insert_one(log.model_dump())
+    await tdb.audit_logs.insert_one(log.model_dump())
 
     return {"status": "resolved", "conflict_id": conflict_id, "resolved_at": now}
 
 
 @router.get("/conflicts/{conflict_id}/guidance")
+@limiter.limit(READ_LIMIT)
 async def get_conflict_guidance(
+    request: Request,
     conflict_id: str,
-    user: dict = Depends(require_role("viewer")),
+    user: dict = Depends(require_role("viewer")), tdb: TenantDB = Depends(tenant_db),
 ):
     """Get guidance and impact description for a specific conflict."""
-    all_conflicts = await detect_conflicts()
+    all_conflicts = await detect_conflicts(tdb)
     conflict = next((c for c in all_conflicts if c.id == conflict_id), None)
     if not conflict:
         raise HTTPException(status_code=404, detail="Conflict not found")
 
     # Check if already resolved
-    resolved_doc = await db.resolved_conflicts.find_one(
+    resolved_doc = await tdb.resolved_conflicts.find_one(
         {"id": conflict_id}, {"_id": 0}
     )
 
@@ -344,10 +351,11 @@ async def get_conflict_guidance(
 
 
 @router.get("/scan-history")
-async def scan_history(user: dict = Depends(require_role("viewer"))):
+@limiter.limit(READ_LIMIT)
+async def scan_history(request: Request, user: dict = Depends(require_role("viewer")), tdb: TenantDB = Depends(tenant_db)):
     """Return last 10 conflict scans."""
     scans = (
-        await db.conflict_scans.find({}, {"_id": 0})
+        await tdb.conflict_scans.find({})
         .sort("timestamp", -1)
         .to_list(10)
     )

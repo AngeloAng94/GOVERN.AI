@@ -6,8 +6,8 @@ Exposes the Compliance Intelligence Engine via REST.
 from fastapi import APIRouter, Depends, Request, HTTPException
 from datetime import datetime, timezone
 
-from database import db
-from routes.auth import require_role
+from tenancy import TenantDB
+from routes.auth import require_role, tenant_db
 from rate_limiter import limiter
 from services.compliance_engine import compute_and_snapshot, compute_full_scores
 
@@ -16,25 +16,25 @@ router = APIRouter(prefix="/api/score", tags=["score"])
 
 @router.get("/overview")
 @limiter.limit("20/minute")
-async def get_score_overview(request: Request, user: dict = Depends(require_role("viewer"))):
+async def get_score_overview(request: Request, user: dict = Depends(require_role("viewer")), tdb: TenantDB = Depends(tenant_db)):
     """Full Compliance Intelligence Engine overview with explainability."""
-    result = await compute_and_snapshot()
+    result = await compute_and_snapshot(tdb)
     return result["overview"]
 
 
 @router.get("/agents")
 @limiter.limit("20/minute")
-async def get_agent_scores(request: Request, user: dict = Depends(require_role("viewer"))):
+async def get_agent_scores(request: Request, user: dict = Depends(require_role("viewer")), tdb: TenantDB = Depends(tenant_db)):
     """Score breakdown for all agents."""
-    result = await compute_full_scores()
+    result = await compute_full_scores(tdb)
     return {"agents": result["agent_scores"], "count": len(result["agent_scores"])}
 
 
 @router.get("/agents/{agent_id}")
 @limiter.limit("20/minute")
-async def get_agent_score(agent_id: str, request: Request, user: dict = Depends(require_role("viewer"))):
+async def get_agent_score(agent_id: str, request: Request, user: dict = Depends(require_role("viewer")), tdb: TenantDB = Depends(tenant_db)):
     """Score breakdown for a specific agent."""
-    result = await compute_full_scores()
+    result = await compute_full_scores(tdb)
     agent = next((a for a in result["agent_scores"] if a["agent_id"] == agent_id), None)
     if not agent:
         raise HTTPException(status_code=404, detail="Agent not found")
@@ -43,17 +43,17 @@ async def get_agent_score(agent_id: str, request: Request, user: dict = Depends(
 
 @router.get("/standards")
 @limiter.limit("20/minute")
-async def get_standard_scores(request: Request, user: dict = Depends(require_role("viewer"))):
+async def get_standard_scores(request: Request, user: dict = Depends(require_role("viewer")), tdb: TenantDB = Depends(tenant_db)):
     """Score breakdown for all compliance standards."""
-    result = await compute_full_scores()
+    result = await compute_full_scores(tdb)
     return {"standards": result["standard_scores"], "count": len(result["standard_scores"])}
 
 
 @router.get("/history")
 @limiter.limit("10/minute")
-async def get_score_history(request: Request, user: dict = Depends(require_role("viewer"))):
+async def get_score_history(request: Request, user: dict = Depends(require_role("viewer")), tdb: TenantDB = Depends(tenant_db)):
     """Historical score snapshots for trend analysis."""
-    snapshots = await db.score_history.find(
+    snapshots = await tdb.score_history.find(
         {}, {"_id": 0}
     ).sort("timestamp", -1).to_list(30)
     return {"snapshots": snapshots, "count": len(snapshots)}
@@ -61,9 +61,9 @@ async def get_score_history(request: Request, user: dict = Depends(require_role(
 
 @router.get("/insights")
 @limiter.limit("20/minute")
-async def get_score_insights(request: Request, user: dict = Depends(require_role("viewer"))):
+async def get_score_insights(request: Request, user: dict = Depends(require_role("viewer")), tdb: TenantDB = Depends(tenant_db)):
     """High-level insights combining scores, risks, and remediations."""
-    result = await compute_and_snapshot()
+    result = await compute_and_snapshot(tdb)
     overview = result["overview"]
 
     # Build structured insights

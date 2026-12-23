@@ -7,12 +7,13 @@ import logging
 
 import bcrypt
 import jwt
-from limits import parse as parse_limit
 
 import config
 from database import db
 from models import UserCreate, UserLogin, AuditLog, AuditOutcome, ROLE_HIERARCHY
-from rate_limiter import limiter
+from organizations import public_org
+from rate_limiter import limiter, allowed, consume, parse as parse_limit, get_remote_address, READ_LIMIT
+from tenancy import TenantDB
 
 logger = logging.getLogger(__name__)
 
@@ -22,6 +23,8 @@ router = APIRouter(prefix="/api/auth", tags=["auth"])
 _LOGIN_USER_LIMIT = parse_limit(config.LOGIN_USER_RATE_LIMIT)
 # bcrypt only looks at the first 72 bytes; longer inputs are rejected explicitly.
 _BCRYPT_MAX_BYTES = 72
+# Failed logins for usernames that belong to nobody: kept, but visible to no company.
+UNASSIGNED_ORG = "_unassigned"
 
 
 # ── Password hashing ────────────────────────────────────────────────
@@ -71,6 +74,19 @@ async def get_current_user(request: Request, credentials: HTTPAuthorizationCrede
     user = await db.users.find_one({"username": payload.get("sub")}, {"_id": 0})
     if not user or user.get("disabled"):
         raise HTTPException(status_code=401, detail="User not found")
+    if not user.get("org_id"):
+        raise HTTPException(status_code=403, detail="User is not assigned to an organization")
+    return user
+
+
+async def tenant_db(user: dict = Depends(get_current_user)) -> TenantDB:
+    """Database access limited to the caller's organization (read from the database, not from the token)."""
+    return TenantDB(user["org_id"])
+
+
+async def require_platform_admin(user: dict = Depends(get_current_user)) -> dict:
+    if user.get("platform_admin") is not True or user.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="Insufficient permissions")
     return user
 
 
@@ -84,13 +100,15 @@ def require_role(min_role: str):
     return role_checker
 
 
-def _public_user(user: dict) -> dict:
+async def _public_user(user: dict) -> dict:
     return {
         "id": user["id"],
         "username": user["username"],
         "email": user["email"],
         "role": user["role"],
         "full_name": user.get("full_name", ""),
+        "organization": await public_org(user["org_id"]) if user.get("org_id") else None,
+        "platform_admin": user.get("platform_admin") is True,
     }
 
 
@@ -106,47 +124,34 @@ def _set_session_cookie(response: Response, request: Request, token: str) -> Non
     )
 
 
-def _user_limit_ok(username: str) -> bool:
-    try:
-        return limiter.limiter.test(_LOGIN_USER_LIMIT, "login-user", username)
-    except Exception as exc:  # storage (Redis) failure must not lock everybody out
-        logger.warning("Login rate-limit storage unavailable: %s", exc)
-        return True
-
-
-def _user_limit_hit(username: str) -> None:
-    try:
-        limiter.limiter.hit(_LOGIN_USER_LIMIT, "login-user", username)
-    except Exception as exc:
-        logger.warning("Login rate-limit storage unavailable: %s", exc)
-
-
 # ── Endpoints ───────────────────────────────────────────────────────
 @router.post("/login")
-@limiter.limit(config.LOGIN_RATE_LIMIT)
+@limiter.limit(config.LOGIN_RATE_LIMIT, key_func=get_remote_address)
 async def login(request: Request, response: Response, data: UserLogin):
     username = data.username.strip()
     # Per-username limit on top of the per-IP one: an attacker rotating IPs
     # (or spoofing X-Forwarded-For) still gets a bounded number of guesses.
-    if not _user_limit_ok(username.lower()):
+    if not allowed(_LOGIN_USER_LIMIT, "login-user", username.lower()):
         raise HTTPException(status_code=429, detail="Too many login attempts. Try again later.")
 
     user = await db.users.find_one({"username": username}, {"_id": 0})
     if not user or user.get("disabled") or not verify_password(data.password, user.get("password_hash", "")):
-        _user_limit_hit(username.lower())
+        consume(_LOGIN_USER_LIMIT, "login-user", username.lower())
         log = AuditLog(action="user_login_failed", resource="/auth/login", outcome=AuditOutcome.blocked,
                        details=f"Failed login for '{username[:64]}'", user=username[:64])
-        await db.audit_logs.insert_one(log.model_dump())
+        await TenantDB((user or {}).get("org_id") or UNASSIGNED_ORG).audit_logs.insert_one(log.model_dump())
         raise HTTPException(status_code=401, detail="Invalid credentials")
 
+    if not user.get("org_id"):
+        raise HTTPException(status_code=403, detail="User is not assigned to an organization")
     token = create_token({"sub": user["username"], "role": user["role"]})
     _set_session_cookie(response, request, token)
     log = AuditLog(action="user_login", resource="/auth/login", outcome=AuditOutcome.allowed,
                    details=f"User '{username}' logged in", user=username)
-    await db.audit_logs.insert_one(log.model_dump())
+    await TenantDB(user["org_id"]).audit_logs.insert_one(log.model_dump())
     # The token is also returned for API clients (Bearer). The browser SPA
     # does not store it: it relies on the httpOnly cookie.
-    return {"token": token, "user": _public_user(user)}
+    return {"token": token, "user": await _public_user(user)}
 
 
 @router.post("/register")
@@ -161,6 +166,7 @@ async def register(request: Request, data: UserCreate, admin: dict = Depends(req
         raise HTTPException(status_code=422, detail="Password too long")
     user_doc = {
         "id": str(uuid.uuid4()),
+        "org_id": admin["org_id"],  # always the administrator's own organization
         "username": data.username,
         "email": data.email,
         "password_hash": password_hash,
@@ -171,16 +177,18 @@ async def register(request: Request, data: UserCreate, admin: dict = Depends(req
     await db.users.insert_one(user_doc)
     log = AuditLog(action="user_registered", resource="/auth/register", outcome=AuditOutcome.allowed,
                    details=f"User '{data.username}' registered by '{admin['username']}'", user=admin["username"])
-    await db.audit_logs.insert_one(log.model_dump())
-    return _public_user(user_doc)
+    await TenantDB(admin["org_id"]).audit_logs.insert_one(log.model_dump())
+    return await _public_user(user_doc)
 
 
 @router.get("/me")
-async def get_me(user: dict = Depends(get_current_user)):
-    return _public_user(user)
+@limiter.limit(READ_LIMIT)
+async def get_me(request: Request, user: dict = Depends(get_current_user)):
+    return await _public_user(user)
 
 
 @router.post("/logout")
+@limiter.limit("30/minute")
 async def logout(request: Request, response: Response):
     """Clears the session cookie. Works even with an expired session."""
     token = request.cookies.get(config.SESSION_COOKIE_NAME)
@@ -190,7 +198,8 @@ async def logout(request: Request, response: Response):
             username = payload.get("sub", "")
             log = AuditLog(action="user_logout", resource="/auth/logout", outcome=AuditOutcome.allowed,
                            details=f"User '{username}' logged out", user=username)
-            await db.audit_logs.insert_one(log.model_dump())
+            owner = await db.users.find_one({"username": username}, {"_id": 0, "org_id": 1})
+            await TenantDB((owner or {}).get("org_id") or UNASSIGNED_ORG).audit_logs.insert_one(log.model_dump())
         except jwt.PyJWTError:
             pass
     response.delete_cookie(config.SESSION_COOKIE_NAME, path="/",

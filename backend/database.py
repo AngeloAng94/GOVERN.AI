@@ -31,7 +31,18 @@ async def create_indexes():
     await db.audit_logs.create_index("risk_level", background=True)
     await db.audit_logs.create_index("agent_name", background=True)
     await db.compliance_standards.create_index("id", unique=True, background=True)
-    await db.compliance_standards.create_index("code", unique=True, background=True)
+    await db.compliance_standards.create_index([("org_id", 1), ("code", 1)], unique=True, background=True)
+    await db.organizations.create_index("id", unique=True, background=True)
+    for name in ("agents", "policies", "sox_controls", "resolved_conflicts", "users"):
+        await db[name].create_index("org_id", background=True)
+    for name in ("audit_logs", "score_history", "conflict_scans"):
+        await db[name].create_index([("org_id", 1), ("timestamp", -1)], background=True)
+    await db.agent_api_keys.create_index("id", unique=True, background=True)
+    await db.agent_api_keys.create_index([("org_id", 1), ("agent_id", 1)], background=True)
+    # The two unique indexes below are what keeps the ledger consistent under concurrency.
+    await db.agent_events.create_index([("org_id", 1), ("seq", 1)], unique=True, background=True)
+    await db.agent_events.create_index([("org_id", 1), ("agent_id", 1), ("event_id", 1)], unique=True, background=True)
+    await db.ledger_heads.create_index("org_id", unique=True, background=True)
     await db.chat_messages.create_index([("session_id", 1), ("timestamp", 1)], background=True)
     await db.users.create_index("username", unique=True, background=True)
     await db.users.create_index("email", unique=True, background=True)

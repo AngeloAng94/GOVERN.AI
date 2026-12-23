@@ -53,6 +53,12 @@ services:
         sync: false          # optional (Sovereign mode)
       - key: REDIS_URL
         sync: false          # optional (shared rate-limit storage)
+      - key: DEFAULT_ORG_NAME
+        sync: false          # optional: display name of the first organization
+      - key: INGESTION_ENABLED
+        value: "false"       # agent event ingestion: groundwork, off by default
+      - key: AUDIT_CHAIN_KEY
+        generateValue: true  # signs the event ledger; never change it once events exist
 
   - type: web
     name: governai-web

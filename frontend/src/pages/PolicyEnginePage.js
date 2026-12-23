@@ -94,7 +94,6 @@ export default function PolicyEnginePage() {
     setResolving(true);
     try {
       await axios.post(`${API}/policy-engine/conflicts/${resolveTarget.id}/resolve`, {
-        resolved_by: user?.username || "admin",
         resolution_notes: resolveNote,
       });
       setResolvedMap(prev => ({ ...prev, [resolveTarget.id]: { resolved: true, resolved_by: user?.username, resolution_notes: resolveNote } }));
