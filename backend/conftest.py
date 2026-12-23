@@ -17,88 +17,37 @@ never hides that the real AI provider paths were not exercised.
 """
 import os
 import secrets
-import socket
-import subprocess
-import sys
-import time
-from pathlib import Path
-
-import httpx
 
 _LLM_MARKERS = ("llm", "sovereign")
-_server = {"proc": None, "mongo_url": None, "db_name": None}
-
-
-def _free_port() -> int:
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
+_server = None
 
 
 def pytest_configure(config):
+    global _server
     if os.environ.get("API_BASE_URL"):
         if not os.environ.get("TEST_PASSWORD"):
             raise RuntimeError("API_BASE_URL is set: also set TEST_PASSWORD (the server's DEMO_PASSWORD)")
         return
 
-    mongo_url = os.environ.get("TEST_MONGO_URL", "mongodb://localhost:27017")
-    db_name = f"governai_test_{secrets.token_hex(4)}"
+    from tests.server import Backend
     password = "test-" + secrets.token_urlsafe(12)
-    port = _free_port()
-    env = {
-        **os.environ,
-        "ENVIRONMENT": "test",
-        "MONGO_URL": mongo_url,
-        "DB_NAME": db_name,
-        "SECRET_KEY": secrets.token_urlsafe(48),
-        "SEED_DEMO_USERS": "true",
-        "SEED_DEMO_DATA": "true",
-        "DEMO_PASSWORD": password,
-        "ADMIN_PASSWORD": "",
-        "CORS_ORIGINS": "http://localhost:3000",
-        "LOGIN_RATE_LIMIT": "1000/minute",
-        "REDIS_URL": "",
-    }
-    log = open(Path(__file__).parent / "tests" / ".test_server.log", "w")
-    proc = subprocess.Popen(
-        [sys.executable, "-m", "uvicorn", "server:app", "--host", "127.0.0.1", "--port", str(port)],
-        cwd=str(Path(__file__).parent), env=env, stdout=log, stderr=subprocess.STDOUT,
-    )
-    _server.update(proc=proc, mongo_url=mongo_url, db_name=db_name)
-    base = f"http://127.0.0.1:{port}"
-    deadline = time.time() + 60
-    while time.time() < deadline:
-        if proc.poll() is not None:
-            raise RuntimeError(f"Test backend exited early (code {proc.returncode}); see tests/.test_server.log")
-        try:
-            if httpx.get(f"{base}/api/health", timeout=2).status_code == 200:
-                break
-        except httpx.HTTPError:
-            pass
-        time.sleep(0.5)
-    else:
-        proc.terminate()
-        raise RuntimeError("Test backend did not become healthy in 60s (is MongoDB running?)")
-    os.environ["API_BASE_URL"] = base
+    _server = Backend(
+        os.environ.get("TEST_MONGO_URL", "mongodb://localhost:27017"),
+        SEED_DEMO_USERS="true", SEED_DEMO_DATA="true", DEMO_PASSWORD=password,
+        ADMIN_USERNAME="platform-admin", ADMIN_PASSWORD=password,
+        INGESTION_ENABLED="true", AUDIT_CHAIN_KEY=secrets.token_urlsafe(48), INGEST_RATE_LIMIT="60/minute",
+    ).start()
+    os.environ["API_BASE_URL"] = _server.base
     os.environ["TEST_PASSWORD"] = password
+    # Lets the tenant tests write two companies straight into the database.
+    os.environ["TEST_DB_URL"] = _server.mongo_url
+    os.environ["TEST_DB_NAME"] = _server.db_name
+    os.environ["TEST_SERVER_LOG"] = str(_server.log_path)
 
 
 def pytest_unconfigure(config):
-    proc = _server.get("proc")
-    if not proc:
-        return
-    proc.terminate()
-    try:
-        proc.wait(timeout=10)
-    except subprocess.TimeoutExpired:
-        proc.kill()
-    try:
-        import pymongo
-        client = pymongo.MongoClient(_server["mongo_url"], serverSelectionTimeoutMS=3000)
-        client.drop_database(_server["db_name"])
-        client.close()
-    except Exception:
-        pass
+    if _server:
+        _server.stop()
 
 
 def _skip_reason(report) -> str:

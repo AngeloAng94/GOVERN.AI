@@ -7,7 +7,7 @@ from real data (agents, policies, audit logs, compliance standards, conflicts).
 
 from datetime import datetime, timezone
 from typing import Optional
-from database import db
+from tenancy import TenantDB
 from routes.policy_engine import detect_conflicts
 
 
@@ -363,19 +363,19 @@ class ConflictSeverityVal:
 
 # ─── MAIN ORCHESTRATOR ───────────────────────────────────────────────────────
 
-async def compute_full_scores() -> dict:
+async def compute_full_scores(tdb: TenantDB) -> dict:
     """Run the full Compliance Intelligence Engine and return all scores."""
     # Fetch data
-    agents = await db.agents.find({}, {"_id": 0}).to_list(500)
-    policies = await db.policies.find({}, {"_id": 0}).to_list(500)
-    audit_logs = await db.audit_logs.find({}, {"_id": 0}).sort("timestamp", -1).to_list(2000)
-    standards = await db.compliance_standards.find({}, {"_id": 0}).to_list(50)
-    conflicts_raw = await detect_conflicts()
+    agents = await tdb.agents.find().to_list(500)
+    policies = await tdb.policies.find().to_list(500)
+    audit_logs = await tdb.audit_logs.find().sort("timestamp", -1).to_list(2000)
+    standards = await tdb.compliance_standards.find().to_list(50)
+    conflicts_raw = await detect_conflicts(tdb)
     # Convert to dicts
     conflicts = [c.model_dump() if hasattr(c, "model_dump") else c for c in conflicts_raw]
 
     # Check resolved status
-    resolved_docs = await db.resolved_conflicts.find({}, {"_id": 0}).to_list(500)
+    resolved_docs = await tdb.resolved_conflicts.find().to_list(500)
     resolved_ids = {d["id"] for d in resolved_docs if d.get("resolved")}
     for c in conflicts:
         if c["id"] in resolved_ids:
@@ -449,9 +449,9 @@ async def compute_full_scores() -> dict:
     }
 
 
-async def compute_and_snapshot() -> dict:
+async def compute_and_snapshot(tdb: TenantDB) -> dict:
     """Compute scores and save a snapshot for history tracking."""
-    result = await compute_full_scores()
+    result = await compute_full_scores(tdb)
     now = datetime.now(timezone.utc).isoformat()
 
     snapshot = {
@@ -472,10 +472,10 @@ async def compute_and_snapshot() -> dict:
     }
 
     # Save snapshot
-    await db.score_history.insert_one({**snapshot, "_id_exclude": True})
+    await tdb.score_history.insert_one(snapshot)
 
     # Compute deltas from previous snapshot
-    prev = await db.score_history.find({}, {"_id": 0}).sort("timestamp", -1).to_list(2)
+    prev = await tdb.score_history.find().sort("timestamp", -1).to_list(2)
     if len(prev) >= 2:
         previous = prev[1]  # second most recent
         result["overview"]["previous_score"] = previous.get("overall_score")

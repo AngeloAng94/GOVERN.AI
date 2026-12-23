@@ -73,7 +73,9 @@ jobs:
         run: bandit -r . -x ./tests,./conftest.py --severity-level medium --confidence-level medium
       - name: pip-audit (known vulnerabilities in runtime dependencies)
         working-directory: backend
-        run: pip-audit -r requirements.txt --progress-spinner off
+        run: |
+          pip-audit -r requirements.txt --progress-spinner off -f json -o /tmp/audit.json || true
+          python ../.github/scripts/audit_deps.py < /tmp/audit.json
       - name: No committed .env files
         run: |
           found=$(git ls-files | grep -E '(^|/)\.env($|\.)' | grep -v '\.env\.example$' || true)

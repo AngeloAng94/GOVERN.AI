@@ -1,14 +1,10 @@
 """
-Centralized runtime settings for GOVERN.AI.
+LLM provider settings, read once from environment variables.
 
-Reads environment variables once at import time and exposes a singleton
-``settings`` object. Sovereign-mode flags can also be overridden at runtime
-(in-memory) through ``settings.set_sovereign_mode(bool)`` — used by the
-``/api/settings/ai-mode`` endpoint so admins can flip provider without restart.
-
-The legacy logic in ``routes/chat.py`` continues to read ``os.environ`` directly
-for backwards compatibility; the LLM helper below is the new single source of
-truth and is wired into ARIA without altering prompts or scoring code.
+Which mode is active (Sovereign / Performance) is a choice of each organization,
+stored with it: see organizations.ai_settings and /api/settings/ai-mode. In
+Sovereign mode the US provider is used only if the organization's administrator
+explicitly enabled the fallback.
 """
 import os
 import logging
@@ -44,54 +40,36 @@ class Settings:
         )
         self.publicai_api_key: str = os.environ.get("PUBLICAI_API_KEY", "")
 
-        # Runtime override slot (set by /api/settings/ai-mode); None = follow env
-        self._sovereign_runtime_override: Optional[bool] = None
+    # ── Provider state ───────────────────────────────────────────────
+    def wants_sovereign(self, org_choice: Optional[bool]) -> bool:
+        """The organization's choice wins over the instance default (env)."""
+        return self._sovereign_enabled if org_choice is None else bool(org_choice)
 
-    # ── Sovereign state ──────────────────────────────────────────────
     @property
-    def sovereign_enabled(self) -> bool:
-        """Effective state: runtime override wins over env."""
-        if self._sovereign_runtime_override is not None:
-            return self._sovereign_runtime_override
-        return self._sovereign_enabled
+    def performance_configured(self) -> bool:
+        return bool(self.openai_api_key)
 
     @property
     def sovereign_configured(self) -> bool:
         """True only when the sovereign provider has a usable API key."""
         return bool(self.publicai_api_key) and self.publicai_api_key != "your_publicai_api_key_here"
 
-    def set_sovereign_mode(self, enabled: bool) -> None:
-        """In-memory toggle used by the admin API. Does not persist to disk."""
-        self._sovereign_runtime_override = bool(enabled)
-        logger.info("Sovereign mode runtime override set to %s", self._sovereign_runtime_override)
-
     # ── LLM routing ──────────────────────────────────────────────────
-    def get_llm_model(self) -> dict:
-        """
-        Return the LLM call kwargs to use right now.
+    def performance_model(self) -> dict:
+        """The OpenAI (US) model."""
+        return {"provider": "performance", "model": self.default_model, "api_key": self.openai_api_key}
 
-        Falls back to GPT-4o when sovereign is disabled OR not properly configured.
-        """
-        if self.sovereign_enabled and self.sovereign_configured:
-            return {
-                "provider": "sovereign",
-                "model": self.sovereign_model,
-                "api_base": self.sovereign_base_url,
-                "api_key": self.publicai_api_key,
-            }
+    def sovereign_llm(self) -> dict:
         return {
-            "provider": "performance",
-            "model": self.default_model,
-            "api_key": self.openai_api_key,
+            "provider": "sovereign",
+            "model": self.sovereign_model,
+            "api_base": self.sovereign_base_url,
+            "api_key": self.publicai_api_key if self.sovereign_configured else "",
         }
 
-    def get_fallback_model(self) -> dict:
-        """Standard GPT-4o configuration used when sovereign call fails."""
-        return {
-            "provider": "performance",
-            "model": self.default_model,
-            "api_key": self.openai_api_key,
-        }
+    def get_llm_model(self, org_choice: Optional[bool] = None) -> dict:
+        """The provider the organization chose. Never silently replaced by another one."""
+        return self.sovereign_llm() if self.wants_sovereign(org_choice) else self.performance_model()
 
 
 # Module-level singleton

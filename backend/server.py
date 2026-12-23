@@ -17,6 +17,7 @@ config.validate()
 
 from database import create_indexes, close_connection, client
 from seed import seed_database, has_demo_data
+from migrations import migrate, grant_platform_admin
 from settings import settings
 from routes.auth import router as auth_router
 from routes.agents import router as agents_router
@@ -29,6 +30,8 @@ from routes.sox_wizard import router as sox_router
 from routes.policy_engine import router as policy_engine_router
 from routes.score import router as score_router
 from routes.ai_settings import router as ai_settings_router
+from routes.ingestion import router as ingestion_router
+from routes.organizations import router as organizations_router
 from rate_limiter import limiter
 
 
@@ -47,8 +50,10 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
 # Lifespan
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    await migrate()
     await create_indexes()
     await seed_database()
+    await grant_platform_admin()
     logger.info("GOVERN.AI startup complete")
     yield
     await close_connection()
@@ -84,6 +89,8 @@ app.include_router(sox_router)
 app.include_router(policy_engine_router, prefix="/api")
 app.include_router(score_router)
 app.include_router(ai_settings_router)
+app.include_router(ingestion_router)
+app.include_router(organizations_router)
 
 
 @app.get("/api/")

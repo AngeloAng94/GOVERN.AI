@@ -78,6 +78,16 @@ class UserOut(BaseModel):
     full_name: str = ""
     created_at: str = ""
 
+# ============ ORGANIZATION MODELS ============
+
+class OrganizationCreate(BaseModel):
+    """A new customer company together with its first administrator."""
+    model_config = ConfigDict(extra="forbid")
+    name: str = Field(..., min_length=2, max_length=120)
+    admin_username: str = Field(..., min_length=3, max_length=64, pattern=r"^[A-Za-z0-9._@-]+$")
+    admin_email: str = Field(..., min_length=3, max_length=254, pattern=r"^[^@\s]+@[^@\s]+$")
+    admin_password: str = Field(..., min_length=10, max_length=72)
+
 # ============ AGENT MODELS ============
 
 class AgentCreate(BaseModel):
@@ -213,8 +223,8 @@ class SoxControlUpdate(BaseModel):
 # ============ CHAT MODEL ============
 
 class ChatRequest(BaseModel):
-    message: str
-    session_id: str = "default"
+    message: str = Field(..., max_length=2000)
+    session_id: str = Field("default", min_length=1, max_length=128)
 
 # ============ POLICY CONFLICT ENGINE ============
 
@@ -253,5 +263,5 @@ class PolicyConflict(BaseModel):
 
 
 class ConflictResolution(BaseModel):
-    resolution_notes: str = Field(..., min_length=10)
-    resolved_by: str
+    # The author is always the session user: a "resolved_by" sent by old clients is ignored.
+    resolution_notes: str = Field(..., min_length=10, max_length=2000)

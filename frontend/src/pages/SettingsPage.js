@@ -3,10 +3,12 @@ import axios from "axios";
 import { Shield, Zap, AlertTriangle, CheckCircle2, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { Switch } from "@/components/ui/switch";
 import { toast } from "sonner";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { useAuth } from "@/contexts/AuthContext";
 
+import AgentIngestionSection from "@/components/AgentIngestionSection";
 import { API } from "@/lib/api";
 
 export default function SettingsPage() {
@@ -52,6 +54,24 @@ export default function SettingsPage() {
     }
   };
 
+  const setFallback = async (enabled) => {
+    if (!isAdmin) return;
+    if (enabled && !window.confirm(tr(
+      "Attivare il ripiego su OpenAI (Stati Uniti)?\n\nQuando il modello Sovereign non è disponibile, le domande ad ARIA di tutta la tua organizzazione verranno inviate a un provider negli Stati Uniti. La scelta viene registrata a tuo nome nella traccia di audit.",
+      "Enable the fallback to OpenAI (United States)?\n\nWhen the Sovereign model is not available, your whole organization's questions to ARIA will be sent to a provider in the United States. This choice is recorded under your name in the audit trail."))) return;
+    setSaving(true);
+    try {
+      const res = await axios.post(`${API}/settings/ai-mode`, { us_fallback: enabled });
+      setState(res.data);
+      window.dispatchEvent(new CustomEvent("ai-mode-changed", { detail: res.data }));
+      toast.success(enabled ? tr("Ripiego su OpenAI attivato", "Fallback to OpenAI enabled") : tr("Ripiego su OpenAI disattivato", "Fallback to OpenAI disabled"));
+    } catch (e) {
+      toast.error(tr("Scelta non salvata: resta valida quella precedente", "Choice not saved: the previous one still applies"));
+    } finally {
+      setSaving(false);
+    }
+  };
+
   if (loading) {
     return (
       <div className="flex items-center justify-center h-64" data-testid="settings-loading">
@@ -61,7 +81,7 @@ export default function SettingsPage() {
   }
 
   const sovereignActive = state?.current_provider === "sovereign";
-  const sovereignRequestedButNotConfigured = state?.sovereign_mode && !state?.sovereign_configured;
+  const sovereignRequestedButNotConfigured = state?.fallback_active && state?.ai_available;
 
   return (
     <div className="max-w-3xl mx-auto" data-testid="settings-page">
@@ -70,8 +90,8 @@ export default function SettingsPage() {
           {tr("Impostazioni", "Settings")}
         </h1>
         <p className="text-sm text-slate-400">
-          {tr("Configura il provider AI utilizzato da ARIA e dal motore di guidance.",
-              "Configure the AI provider used by ARIA and the guidance engine.")}
+          {tr("Provider AI di ARIA per la tua organizzazione. Score e conflitti tra policy non usano l'AI.",
+              "AI provider used by ARIA for your organization. Scores and policy conflicts do not use AI.")}
         </p>
       </div>
 
@@ -80,11 +100,13 @@ export default function SettingsPage() {
           <div>
             <h2 className="text-base font-semibold text-white">{tr("Provider AI", "AI Provider")}</h2>
             <p className="text-xs text-slate-500 mt-1">
-              {tr("La modalita sceglie tra LLM sovrano europeo e LLM ad alte prestazioni.",
-                  "Mode selects between a sovereign European LLM and a high-performance LLM.")}
+              {tr("Scegli tra Apertus, modello aperto svizzero, e il modello OpenAI. Ogni risposta di ARIA indica il modello che l'ha generata.",
+                  "Choose between Apertus, an open Swiss model, and the OpenAI model. Every answer from ARIA states the model that produced it.")}
             </p>
           </div>
-          {sovereignActive ? (
+          {state?.ai_available === false ? (
+            <Badge className="bg-slate-800/50 text-slate-300 border border-slate-700" data-testid="current-mode-badge">{tr("Non attiva", "Off")}</Badge>
+          ) : sovereignActive ? (
             <Badge className="bg-emerald-950/40 text-emerald-300 border border-emerald-800/60" data-testid="current-mode-badge">
               <Shield className="w-3 h-3 mr-1" /> Sovereign
             </Badge>
@@ -95,12 +117,25 @@ export default function SettingsPage() {
           )}
         </div>
 
+        {state?.ai_available === false && (
+          <div className="mb-5 flex items-start gap-2 p-3 rounded-md border border-amber-900/50 bg-amber-950/20 text-amber-200 text-xs" data-testid="ai-unavailable-warning">
+            <AlertTriangle className="w-4 h-4 mt-0.5 flex-shrink-0" />
+            <span>
+              {state.unavailable_reason === "sovereign_not_configured"
+                ? tr("ARIA non può rispondere: hai scelto Sovereign Mode ma sul server manca la chiave PUBLICAI_API_KEY. Per usare ARIA passa a Performance Mode (OpenAI) oppure attiva il ripiego qui sotto.",
+                     "ARIA cannot answer: Sovereign Mode is selected but PUBLICAI_API_KEY is missing on the server. To use ARIA, switch to Performance Mode (OpenAI) or enable the fallback below.")
+                : tr("Nessun provider AI configurato su questa istanza: ARIA non può rispondere. Servono le chiavi sul server (OPENAI_API_KEY o PUBLICAI_API_KEY).",
+                     "No AI provider is configured on this instance: ARIA cannot answer. The keys must be set on the server (OPENAI_API_KEY or PUBLICAI_API_KEY).")}
+            </span>
+          </div>
+        )}
+
         {sovereignRequestedButNotConfigured && (
           <div className="mb-5 flex items-start gap-2 p-3 rounded-md border border-amber-900/50 bg-amber-950/20 text-amber-200 text-xs" data-testid="sovereign-warning">
             <AlertTriangle className="w-4 h-4 mt-0.5 flex-shrink-0" />
             <span>
-              {tr("Sovereign Mode richiesto ma PUBLICAI_API_KEY non configurata. ARIA continua a usare GPT-4o come fallback automatico.",
-                  "Sovereign Mode requested but PUBLICAI_API_KEY is not configured. ARIA keeps using GPT-4o as automatic fallback.")}
+              {tr("Sovereign Mode scelto ma PUBLICAI_API_KEY non è configurata: con il ripiego attivo, tutte le domande ad ARIA vanno a OpenAI (US).",
+                  "Sovereign Mode selected but PUBLICAI_API_KEY is not configured: with the fallback enabled, all questions to ARIA go to OpenAI (US).")}
             </span>
           </div>
         )}
@@ -136,8 +171,8 @@ export default function SettingsPage() {
                   </Badge>
                 </div>
                 <p className="text-xs text-slate-400 leading-relaxed">
-                  {tr("Dati europei, AI svizzera, licenza Apache 2.0. Sviluppato da ETH Zurich, EPFL, CSCS. Conforme EU AI Act Art. 13/53, GDPR, DORA, NIS2 by design.",
-                      "European data, Swiss AI, Apache 2.0 licensed. Built by ETH Zurich, EPFL, CSCS. EU AI Act Art. 13/53, GDPR, DORA, NIS2 compliant by design.")}
+                  {tr("Modello aperto (licenza Apache 2.0) sviluppato da ETH Zurich, EPFL e CSCS, usato tramite Public AI. La scelta del modello non rende di per sé conformi a una normativa.",
+                      "Open model (Apache 2.0 licence) developed by ETH Zurich, EPFL and CSCS, used through Public AI. Choosing a model does not by itself make you compliant with any regulation.")}
                 </p>
               </div>
             </div>
@@ -173,13 +208,41 @@ export default function SettingsPage() {
                   </Badge>
                 </div>
                 <p className="text-xs text-slate-400 leading-relaxed">
-                  {tr("Capacita di reasoning massima per task complessi. Provider: OpenAI (US). Usato anche come fallback automatico se Sovereign fallisce.",
-                      "Maximum reasoning capacity for complex tasks. Provider: OpenAI (US). Also used as automatic fallback if Sovereign fails.")}
+                  {tr("Le domande ad ARIA vengono inviate a OpenAI, provider negli Stati Uniti.",
+                      "Questions to ARIA are sent to OpenAI, a provider in the United States.")}
                 </p>
               </div>
             </div>
           </button>
         </div>
+
+        {state?.sovereign_mode && (
+          <div className={`mt-4 p-4 rounded-md border ${state.us_fallback ? "border-amber-800/70 bg-amber-950/20" : "border-slate-800 bg-slate-900/30"}`} data-testid="us-fallback-section">
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <p id="us-fallback-label" className="text-sm font-semibold text-white">{tr("Ripiego su OpenAI (Stati Uniti)", "Fallback to OpenAI (United States)")}</p>
+                <p id="us-fallback-help" className="text-xs text-slate-400 leading-relaxed mt-1">
+                  {tr("Spento: se Sovereign non è disponibile, ARIA si ferma e lo dice. Acceso: in quel caso le domande vengono inviate a un provider negli Stati Uniti, e la risposta lo dichiara.",
+                      "Off: if Sovereign is not available, ARIA stops and says so. On: in that case questions are sent to a provider in the United States, and the answer says so.")}
+                </p>
+              </div>
+              <Switch checked={state.us_fallback} onCheckedChange={setFallback} disabled={!isAdmin || saving}
+                aria-labelledby="us-fallback-label" aria-describedby="us-fallback-help"
+                className="shrink-0 data-[state=checked]:bg-amber-500 data-[state=unchecked]:bg-slate-600" data-testid="us-fallback-switch" />
+            </div>
+            {state.us_fallback && (
+              <p className="flex items-start gap-2 text-xs text-amber-200 mt-3" data-testid="us-fallback-warning">
+                <AlertTriangle className="w-4 h-4 shrink-0" />
+                {tr("Attivo: le domande possono uscire verso gli Stati Uniti anche in Sovereign Mode.", "Enabled: questions may leave for the United States even in Sovereign Mode.")}
+              </p>
+            )}
+            {state.us_fallback_changed_at && (
+              <p className="text-[11px] text-slate-400 mt-2" data-testid="us-fallback-record">
+                {tr("Ultima scelta:", "Last choice:")} {state.us_fallback ? tr("acceso", "on") : tr("spento", "off")} · {state.us_fallback_changed_by} · {new Date(state.us_fallback_changed_at).toLocaleString(lang === "it" ? "it-IT" : "en-GB")}
+              </p>
+            )}
+          </div>
+        )}
 
         <div className="mt-5 pt-4 border-t border-slate-800 text-xs text-slate-500 space-y-1" data-testid="current-config">
           <div className="flex justify-between">
@@ -199,10 +262,7 @@ export default function SettingsPage() {
         </div>
       </section>
 
-      <p className="text-[11px] text-slate-600 mt-6 text-center italic">
-        {tr("ANTHERA Systems - European data deserves European AI.",
-            "ANTHERA Systems - European data deserves European AI.")}
-      </p>
+      {isAdmin && <AgentIngestionSection />}
     </div>
   );
 }

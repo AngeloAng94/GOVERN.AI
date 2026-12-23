@@ -9,8 +9,6 @@ import { Separator } from "@/components/ui/separator";
 import { Badge } from "@/components/ui/badge";
 import Logo from "@/components/Logo";
 import AIModeBadge from "@/components/AIModeBadge";
-import axios from "axios";
-import { API } from "@/lib/api";
 
 const navItems = [
   { path: "/dashboard", icon: LayoutDashboard, labelKey: "sidebar_overview", end: true },
@@ -41,12 +39,8 @@ export default function DashboardLayout() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   // Desktop collapsed state
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
-  // Demo banner: shown only when this instance was seeded with demo data
-  const [demoData, setDemoData] = useState(false);
-
-  useEffect(() => {
-    axios.get(`${API}/meta`).then(res => setDemoData(!!res.data?.demo_data)).catch(() => setDemoData(false));
-  }, []);
+  // Demo banner: shown only to the organization that was seeded with demo data
+  const demoData = !!user?.organization?.demo_data;
   
   // Close sidebar on mobile by default
   useEffect(() => {
@@ -162,6 +156,7 @@ export default function DashboardLayout() {
               </div>
               <div className="min-w-0 flex-1">
                 <p className="text-xs font-medium text-slate-300 truncate" data-testid="sidebar-username">{user.username}</p>
+                {user.organization?.name && <p className="text-[11px] text-slate-400 truncate" data-testid="sidebar-organization">{user.organization.name}</p>}
                 <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
                   <Badge className={`${roleBadge[user.role] || roleBadge.viewer} border text-[9px] px-1.5 py-0`} data-testid="sidebar-user-role">{user.role.toUpperCase()}</Badge>
                   <AIModeBadge />

@@ -17,6 +17,7 @@ import bcrypt
 
 import config
 from database import db
+from tenancy import DEFAULT_ORG_ID, TenantDB
 from models import (
     Agent, AgentCreate, Policy, PolicyCreate, AuditLog, ComplianceStandard,
     SoxControl, ControlStatus,
@@ -45,6 +46,7 @@ async def _create_user(username: str, email: str, password: str, role: str, full
         return False
     await db.users.insert_one({
         "id": str(uuid.uuid4()),
+        "org_id": DEFAULT_ORG_ID,
         "username": username,
         "email": email,
         "password_hash": _hash(password),
@@ -91,14 +93,15 @@ async def mark_demo_data():
                   "seeded_at": datetime.now(timezone.utc).isoformat()}},
         upsert=True,
     )
+    await db.organizations.update_one({"id": DEFAULT_ORG_ID}, {"$set": {"demo_data": True}})
 
 
 async def has_demo_data() -> bool:
     return bool(await db.app_meta.find_one({"key": "demo_data", "value": True}))
 
 
-async def seed_compliance_standards(demo: bool):
-    count = await db.compliance_standards.count_documents({})
+async def seed_compliance_standards(tdb: TenantDB, demo: bool):
+    count = await tdb.compliance_standards.count_documents({})
     if count == 0:
         now = datetime.now(timezone.utc)
         standards = [
@@ -207,12 +210,12 @@ async def seed_compliance_standards(demo: bool):
                 # Reference catalogue only: no assessment has been made yet.
                 doc.update(status="not_assessed", progress=0, requirements_met=0,
                            last_assessment="", next_review="")
-            await db.compliance_standards.insert_one(doc)
+            await tdb.compliance_standards.insert_one(doc)
         logger.info("Seeded compliance standards catalogue (8 standards, demo values=%s)", demo)
 
 
-async def seed_sample_data():
-    agent_count = await db.agents.count_documents({})
+async def seed_sample_data(tdb: TenantDB):
+    agent_count = await tdb.agents.count_documents({})
     if agent_count == 0:
         # 12 Enterprise Banking Agents
         agents = [
@@ -374,7 +377,7 @@ async def seed_sample_data():
         
         for a in agents:
             agent_obj = Agent(**a.model_dump())
-            await db.agents.insert_one({**agent_obj.model_dump(), "demo": True})
+            await tdb.agents.insert_one({**agent_obj.model_dump(), "demo": True})
         
         # 15 Enterprise Policies
         policies = [
@@ -611,21 +614,21 @@ async def seed_sample_data():
         
         for p in policies:
             policy_obj = Policy(**p.model_dump())
-            await db.policies.insert_one({**policy_obj.model_dump(), "demo": True})
+            await tdb.policies.insert_one({**policy_obj.model_dump(), "demo": True})
 
         # Assign some policies to agents for Policy Engine demo
-        all_agents = await db.agents.find({}, {"_id": 0, "id": 1, "name": 1}).to_list(20)
+        all_agents = await tdb.agents.find({}, {"_id": 0, "id": 1, "name": 1}).to_list(20)
         agent_by_name = {a["name"]: a["id"] for a in all_agents}
 
         # AML Transaction Monitor gets GDPR + ISO policies (creates overlap scenario)
         aml_id = agent_by_name.get("AML Transaction Monitor")
         if aml_id:
-            await db.policies.update_one(
+            await tdb.policies.update_one(
                 {"name": "PII Data Minimization"},
-                {"$set": {"agent_id": aml_id}})
-            await db.policies.update_one(
+                {"agent_id": aml_id})
+            await tdb.policies.update_one(
                 {"name": "Consent Verification"},
-                {"$set": {"agent_id": aml_id}})
+                {"agent_id": aml_id})
 
         # Fraud Detection Engine gets conflicting policies (block vs auto on same conditions)
         fraud_id = agent_by_name.get("Fraud Detection Engine")
@@ -644,7 +647,7 @@ async def seed_sample_data():
                 status="active",
                 violations_count=5,
             )
-            await db.policies.insert_one(block_policy.model_dump())
+            await tdb.policies.insert_one(block_policy.model_dump())
             # Conflicting auto-approve policy
             conflict_policy = Policy(
                 name="Auto-Process Low-Risk Transactions",
@@ -659,27 +662,27 @@ async def seed_sample_data():
                 status="active",
                 violations_count=0,
             )
-            await db.policies.insert_one(conflict_policy.model_dump())
+            await tdb.policies.insert_one(conflict_policy.model_dump())
 
         # Credit Risk Assessor gets EU AI Act policies (overlap - 2 approval types)
         credit_id = agent_by_name.get("Credit Risk Assessor")
         if credit_id:
-            await db.policies.update_one(
+            await tdb.policies.update_one(
                 {"name": "High-Risk AI Oversight"},
-                {"$set": {"agent_id": credit_id}})
-            await db.policies.update_one(
+                {"agent_id": credit_id})
+            await tdb.policies.update_one(
                 {"name": "Human-in-the-Loop Critical Decisions"},
-                {"$set": {"agent_id": credit_id}})
+                {"agent_id": credit_id})
 
         # SOX agent gets SOX policies
         sox_id = agent_by_name.get("SOX Internal Control Auditor")
         if sox_id:
-            await db.policies.update_one(
+            await tdb.policies.update_one(
                 {"name": "Financial Reporting Integrity"},
-                {"$set": {"agent_id": sox_id}})
-            await db.policies.update_one(
+                {"agent_id": sox_id})
+            await tdb.policies.update_one(
                 {"name": "Internal Control Testing"},
-                {"$set": {"agent_id": sox_id}})
+                {"agent_id": sox_id})
         
         # 150 Audit Logs over last 30 days
         agent_names = [
@@ -917,13 +920,13 @@ async def seed_sample_data():
         
         # Insert all audit logs
         for log in audit_logs:
-            await db.audit_logs.insert_one({**log.model_dump(), "demo": True})
+            await tdb.audit_logs.insert_one({**log.model_dump(), "demo": True})
         
         logger.info(f"Seeded enterprise data: 14 agents, 20 policies, {len(audit_logs)} audit logs")
 
 
-async def seed_sox_controls(demo: bool):
-    count = await db.sox_controls.count_documents({})
+async def seed_sox_controls(tdb: TenantDB, demo: bool):
+    count = await tdb.sox_controls.count_documents({})
     if count == 0:
         now = datetime.now(timezone.utc)
         assignees = ["IT Security Team", "Compliance Office", "DevOps", "Finance IT", "Internal Audit"]
@@ -1052,8 +1055,15 @@ async def seed_sox_controls(demo: bool):
             else:
                 # Control templates only: nothing tested, no evidence, no owner.
                 doc.update(status="not_started", evidence="", assignee="", completed_date="")
-            await db.sox_controls.insert_one(doc)
+            await tdb.sox_controls.insert_one(doc)
         logger.info("Seeded SOX 404 control templates (20 controls, 5 domains, demo values=%s)", demo)
+
+
+async def seed_reference_data(org_id: str, demo: bool):
+    """Standards catalogue and SOX control templates of one organization."""
+    tdb = TenantDB(org_id)
+    await seed_compliance_standards(tdb, demo)
+    await seed_sox_controls(tdb, demo)
 
 
 async def seed_database():
@@ -1061,10 +1071,9 @@ async def seed_database():
     if config.SEED_DEMO_USERS:
         await seed_demo_users()
     demo = config.SEED_DEMO_DATA
-    await seed_compliance_standards(demo)
-    await seed_sox_controls(demo)
+    await seed_reference_data(DEFAULT_ORG_ID, demo)
     if demo:
-        await seed_sample_data()
+        await seed_sample_data(TenantDB(DEFAULT_ORG_ID))
         await mark_demo_data()
     if not await db.users.find_one({"role": "admin"}):
         logger.warning(

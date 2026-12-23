@@ -90,6 +90,16 @@ ADMIN_USERNAME: str = env_str("ADMIN_USERNAME", "admin")
 ADMIN_EMAIL: str = env_str("ADMIN_EMAIL", "admin@example.com")
 ADMIN_PASSWORD: str = env_str("ADMIN_PASSWORD")
 
+# ── Organizations ───────────────────────────────────────────────────
+# Name of the organization that owns the data of a single-company instance.
+DEFAULT_ORG_NAME: str = env_str("DEFAULT_ORG_NAME")
+
+# ── Agent event ingestion (groundwork, off by default) ──────────────
+INGESTION_ENABLED: bool = env_bool("INGESTION_ENABLED", False)
+# Signs the chain of the event ledger. Changing it makes existing events unverifiable.
+AUDIT_CHAIN_KEY: str = env_str("AUDIT_CHAIN_KEY")
+INGEST_RATE_LIMIT: str = env_str("INGEST_RATE_LIMIT", "60/minute")
+
 # ── Demo seeding (off by default) ───────────────────────────────────
 SEED_DEMO_USERS: bool = env_bool("SEED_DEMO_USERS", False)
 SEED_DEMO_DATA: bool = env_bool("SEED_DEMO_DATA", False)
@@ -116,6 +126,8 @@ def validate() -> None:
         )
     if ADMIN_PASSWORD and len(ADMIN_PASSWORD) < MIN_PASSWORD_LENGTH:
         problems.append(f"ADMIN_PASSWORD must be at least {MIN_PASSWORD_LENGTH} characters")
+    if INGESTION_ENABLED and len(AUDIT_CHAIN_KEY) < MIN_SECRET_KEY_LENGTH:
+        problems.append(f"INGESTION_ENABLED=true requires AUDIT_CHAIN_KEY (at least {MIN_SECRET_KEY_LENGTH} characters)")
     if IS_PRODUCTION and COOKIE_SECURE == "false":
         problems.append("COOKIE_SECURE=false is not allowed when ENVIRONMENT=production")
     if problems:

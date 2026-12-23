@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends, Request
 
-from database import db
-from routes.auth import require_role
+from tenancy import TenantDB
+from routes.auth import require_role, tenant_db
 from rate_limiter import limiter
 
 router = APIRouter(prefix="/api/dashboard", tags=["dashboard"])
@@ -9,19 +9,19 @@ router = APIRouter(prefix="/api/dashboard", tags=["dashboard"])
 
 @router.get("/stats")
 @limiter.limit("30/minute")
-async def get_dashboard_stats(request: Request, user: dict = Depends(require_role("viewer"))):
-    agents_total = await db.agents.count_documents({})
-    agents_active = await db.agents.count_documents({"status": "active"})
-    policies_total = await db.policies.count_documents({})
-    policies_active = await db.policies.count_documents({"status": "active"})
-    audit_total = await db.audit_logs.count_documents({})
-    audit_blocked = await db.audit_logs.count_documents({"outcome": "blocked"})
-    audit_escalated = await db.audit_logs.count_documents({"outcome": "escalated"})
-    compliance_list = await db.compliance_standards.find({}, {"_id": 0, "progress": 1}).to_list(100)
+async def get_dashboard_stats(request: Request, user: dict = Depends(require_role("viewer")), tdb: TenantDB = Depends(tenant_db)):
+    agents_total = await tdb.agents.count_documents({})
+    agents_active = await tdb.agents.count_documents({"status": "active"})
+    policies_total = await tdb.policies.count_documents({})
+    policies_active = await tdb.policies.count_documents({"status": "active"})
+    audit_total = await tdb.audit_logs.count_documents({})
+    audit_blocked = await tdb.audit_logs.count_documents({"outcome": "blocked"})
+    audit_escalated = await tdb.audit_logs.count_documents({"outcome": "escalated"})
+    compliance_list = await tdb.compliance_standards.find({}, {"_id": 0, "progress": 1}).to_list(100)
     avg_compliance = sum(c["progress"] for c in compliance_list) / len(compliance_list) if compliance_list else 0
-    recent_audit = await db.audit_logs.find({}, {"_id": 0}).sort("timestamp", -1).to_list(5)
+    recent_audit = await tdb.audit_logs.find({}).sort("timestamp", -1).to_list(5)
     risk_dist = {}
-    async for a in db.agents.find({}, {"_id": 0, "risk_level": 1}):
+    async for a in tdb.agents.find({}, {"_id": 0, "risk_level": 1}):
         rl = a.get("risk_level", "unknown")
         risk_dist[rl] = risk_dist.get(rl, 0) + 1
     return {

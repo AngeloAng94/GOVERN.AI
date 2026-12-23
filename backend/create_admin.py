@@ -28,6 +28,7 @@ async def main() -> int:
     parser.add_argument("--username", default=config.ADMIN_USERNAME)
     parser.add_argument("--email", default=config.ADMIN_EMAIL)
     parser.add_argument("--full-name", default="Administrator")
+    parser.add_argument("--org", default="default", help="organization id (default: the instance's first organization)")
     parser.add_argument("--reset", action="store_true", help="reset the password if the user exists")
     args = parser.parse_args()
 
@@ -53,8 +54,12 @@ async def main() -> int:
                                       {"$set": {"password_hash": password_hash, "role": "admin"}})
             print(f"Password reset for '{args.username}' (role: admin)")
             return 0
+        if args.org != "default" and not await db.organizations.find_one({"id": args.org}):
+            print(f"Organization '{args.org}' does not exist", file=sys.stderr)
+            return 1
         await db.users.insert_one({
             "id": str(uuid.uuid4()),
+            "org_id": args.org,
             "username": args.username,
             "email": args.email,
             "password_hash": password_hash,

@@ -121,6 +121,11 @@ class TestConfigGuards:
         r = _run_config_check({"SECRET_KEY": "too-short"})
         assert r.returncode != 0 and "SECRET_KEY" in r.stderr
 
+    def test_ingestion_requires_the_chain_key(self):
+        r = _run_config_check({"INGESTION_ENABLED": "true", "AUDIT_CHAIN_KEY": "short"})
+        assert r.returncode != 0 and "AUDIT_CHAIN_KEY" in r.stderr
+        assert _run_config_check({"INGESTION_ENABLED": "true", "AUDIT_CHAIN_KEY": "x" * 32}).returncode == 0
+
     def test_demo_users_require_demo_password(self):
         r = _run_config_check({"SEED_DEMO_USERS": "true", "DEMO_PASSWORD": ""})
         assert r.returncode != 0 and "DEMO_PASSWORD" in r.stderr
