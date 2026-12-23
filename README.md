@@ -277,8 +277,13 @@ backend si rifiuta di partire con un messaggio esplicito.
   oscurato email, telefoni, IBAN, carte, codici fiscali e credenziali. I nomi di
   persona **non** vengono riconosciuti. Nessun dato della piattaforma entra nei
   prompt e il testo delle domande non finisce né nell'audit né nei log.
-- Se il modello Sovereign non risponde, ARIA ripiega su OpenAI e lo dichiara nella
-  risposta; se nessun provider risponde, l'errore è esplicito.
+- **Sovereign senza ripiego nascosto**: in Sovereign Mode le domande non vanno mai
+  a OpenAI (USA) se l'amministratore dell'azienda non ha acceso l'interruttore
+  apposito nelle Impostazioni. È spento di default, vale solo per quell'azienda, e
+  chi lo cambia e quando finisce nell'audit. Da spento, se Sovereign non è
+  disponibile ARIA si ferma e lo dice.
+- In Performance Mode ARIA usa OpenAI. Ogni risposta indica il modello che l'ha
+  generata, ripiego compreso; se nessun provider risponde, l'errore è esplicito.
 - Nessuno script di terze parti o di analytics nel frontend.
 
 ## Test

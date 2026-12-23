@@ -6,8 +6,10 @@ ARIA, the regulatory assistant (LLM).
   policies, audit records or any other platform data.
 - Scores and policy conflicts are computed by deterministic code elsewhere:
   nothing here can change them.
-- Failures are explicit (503 with a code, plus an audit record). When the
-  answer comes from the fallback provider, the response says so.
+- In Sovereign mode a question reaches the US provider only if the company's
+  administrator enabled the fallback. Otherwise ARIA stops and says why.
+- Every answer declares the model that actually produced it, fallback included.
+  Failures are explicit (503 with a code, plus an audit record).
 """
 from fastapi import APIRouter, HTTPException, Depends, Request
 from datetime import datetime, timezone
@@ -15,8 +17,9 @@ import uuid
 import logging
 
 from models import ChatRequest, AuditLog, AuditOutcome
-from organizations import ai_sovereign
+from organizations import ai_settings
 from rate_limiter import limiter, READ_LIMIT
+from routes.ai_settings import providers, unavailable_reason
 from routes.auth import require_role, tenant_db
 from services.prompt_privacy import redact
 from settings import settings
@@ -75,8 +78,8 @@ async def _recent_history(tdb: TenantDB, session_id: str, username: str) -> list
     return rows[::-1]
 
 
-async def _call_llm(messages: list, llm_cfg: dict) -> str:
-    """Single LLM invocation using the kwargs produced by settings."""
+async def _call_llm(messages: list, llm_cfg: dict) -> tuple:
+    """One LLM call: (answer, model that produced it as reported by the provider)."""
     kwargs = dict(
         model=llm_cfg["model"],
         messages=messages,
@@ -95,11 +98,7 @@ async def _call_llm(messages: list, llm_cfg: dict) -> str:
     content = response.choices[0].message.content
     if not content:
         raise RuntimeError("empty answer")
-    return content
-
-
-def _provider(cfg: dict, fallback: bool) -> dict:
-    return {"provider": cfg["provider"], "model": cfg["model"], "fallback": fallback}
+    return content, getattr(response, "model", None) or llm_cfg["model"]
 
 
 @router.post("")
@@ -118,12 +117,13 @@ async def chat_aria(
                        user=user["username"], agent_name="ARIA")
         await tdb.audit_logs.insert_one(log.model_dump())
 
-    choice = await ai_sovereign(user["org_id"])
-    primary, backup = settings.get_llm_model(choice), settings.get_fallback_model()
-    used = _provider(primary, settings.wants_sovereign(choice) and primary["provider"] != "sovereign")
-    if not primary["api_key"]:
-        await audit("aria_chat_failed", AuditOutcome.logged, "AI provider not configured")
-        raise HTTPException(status_code=503, detail="ai_not_configured")
+    choice = await ai_settings(user["org_id"])
+    chosen = settings.get_llm_model(choice["sovereign"])["provider"]
+    options = providers(choice)
+    if not options:
+        reason = unavailable_reason(choice)
+        await audit("aria_chat_failed", AuditOutcome.logged, f"No usable AI provider ({reason})")
+        raise HTTPException(status_code=503, detail=reason)
 
     question, redactions = redact(req.message)
     messages = [{"role": "system", "content": ARIA_SYSTEM_PROMPT}]
@@ -132,29 +132,29 @@ async def chat_aria(
             messages.append({"role": msg["role"], "content": redact(msg["content"])[0]})
     messages.append({"role": "user", "content": question})
 
-    try:
+    answer = used = None
+    for cfg in options:
         try:
-            answer = await _call_llm(messages, primary)
+            answer, model = await _call_llm(messages, cfg)
+            used = {"provider": cfg["provider"], "model": model, "fallback": cfg["provider"] != chosen}
+            break
         except Exception as exc:
             # Provider errors can echo parts of the request or of the key: log the type only.
-            logger.error("LLM call failed (provider=%s): %s", primary["provider"], type(exc).__name__)
-            if primary["provider"] != "sovereign" or not backup["api_key"]:
-                raise
-            answer = await _call_llm(messages, backup)
-            used = _provider(backup, True)
-    except Exception as exc:
-        logger.error("ARIA unavailable: %s", type(exc).__name__)
-        await audit("aria_chat_failed", AuditOutcome.logged, f"AI provider error (provider: {primary['provider']})")
-        raise HTTPException(status_code=503, detail="ai_unavailable")
+            logger.error("LLM call failed (provider=%s): %s", cfg["provider"], type(exc).__name__)
+    if used is None:
+        tried = ", ".join(o["provider"] for o in options)
+        await audit("aria_chat_failed", AuditOutcome.logged, f"AI provider error (tried: {tried})")
+        only_sovereign = [o["provider"] for o in options] == ["sovereign"]
+        raise HTTPException(status_code=503, detail="sovereign_unavailable" if only_sovereign else "ai_unavailable")
 
-    for role, content in (("user", question), ("assistant", answer)):
+    for role, content, extra in (("user", question, {}), ("assistant", answer, used)):
         await tdb.chat_messages.insert_one({
             "id": str(uuid.uuid4()), "session_id": req.session_id, "user": user["username"],
-            "role": role, "content": content, "timestamp": datetime.now(timezone.utc).isoformat(),
+            "role": role, "content": content, "timestamp": datetime.now(timezone.utc).isoformat(), **extra,
         })
     await audit("aria_chat_query", AuditOutcome.allowed,
-                f"Question to ARIA ({len(question)} characters, provider: {used['provider']}"
-                f"{', fallback' if used['fallback'] else ''}, redacted items: {redactions})")
+                f"Question to ARIA ({len(question)} characters, answered by: {used['model']}"
+                f"{' as fallback to the US provider' if used['fallback'] else ''}, redacted items: {redactions})")
     return {"response": answer, "session_id": req.session_id, **used, "redactions": redactions}
 
 

@@ -96,15 +96,107 @@ def test_question_is_not_copied_to_audit_or_logs(user, aria):
     assert "zebra" not in aria.log_path.read_text()
 
 
-def test_answer_declares_provider_and_fallback(user):
-    assert ask(user, "What is DORA?").json() | {"response": ""} == {
-        "response": "", "session_id": "s1", "provider": "performance", "model": "openai/gpt-4o", "fallback": False, "redactions": 0}
-    user.api.post("/settings/ai-mode", json={"sovereign_mode": True})
-    ok = ask(user, "What is DORA?").json()
-    assert (ok["provider"], ok["fallback"], ok["response"]) == ("sovereign", False, "answer from publicai")
+def _mode(c, **body):
+    r = c.api.post("/settings/ai-mode", json=body)
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def _sides():
+    return [side for side, _ in FakeProvider.seen]
+
+
+def test_openai_is_available_in_performance_mode(user):
+    r = ask(user, "What is DORA?").json()
+    assert (r["provider"], r["model"], r["fallback"]) == ("performance", "gpt-4o", False)
+    assert r["response"] == "answer from openai"
+
+
+def test_sovereign_answers_with_the_sovereign_model(user):
+    _mode(user, sovereign_mode=True)
+    r = ask(user, "What is DORA?").json()
+    assert (r["provider"], r["model"], r["fallback"], r["response"]) == ("sovereign", "apertus", False, "answer from publicai")
+    assert _sides() == ["publicai"]
+
+
+def test_sovereign_never_falls_back_to_the_us_provider_by_default(user):
+    state = _mode(user, sovereign_mode=True)
+    assert state["us_fallback"] is False
     FakeProvider.broken.add("publicai")
-    switched = ask(user, "What is DORA?").json()
-    assert (switched["provider"], switched["fallback"], switched["response"]) == ("performance", True, "answer from openai")
+    r = ask(user, "What is DORA?")
+    assert r.status_code == 503 and r.json() == {"detail": "sovereign_unavailable"}
+    assert "openai" not in _sides(), "the question reached the US provider without consent"
+    assert user.api.get("/audit?action=aria_chat_failed").json()["total"] == 1
+
+
+def test_admin_can_enable_the_fallback_and_every_answer_declares_it(user):
+    _mode(user, sovereign_mode=True)
+    state = _mode(user, us_fallback=True)
+    assert state["sovereign_mode"] is True and state["us_fallback"] is True
+    assert state["us_fallback_changed_by"] == user.user("admin") and state["us_fallback_changed_at"]
+    ok = ask(user, "What is DORA?").json()
+    assert (ok["provider"], ok["fallback"]) == ("sovereign", False)  # used only when needed
+    FakeProvider.broken.add("publicai")
+    r = ask(user, "What is DORA?").json()
+    assert (r["provider"], r["model"], r["fallback"], r["response"]) == ("performance", "gpt-4o", True, "answer from openai")
+    stored = user.db.chat_messages.find_one({"org_id": user.org_id, "role": "assistant"}, sort=[("timestamp", -1)])
+    assert (stored["model"], stored["fallback"]) == ("gpt-4o", True)
+    used = user.api.get("/audit?action=aria_chat_query").json()["logs"][0]["details"]
+    assert "gpt-4o" in used and "fallback" in used
+    # and off again
+    _mode(user, us_fallback=False)
+    assert ask(user, "What is DORA?").status_code == 503
+
+
+def test_fallback_choice_is_recorded_in_the_audit_trail(user):
+    _mode(user, us_fallback=True)
+    _mode(user, us_fallback=False)
+    logs = user.api.get("/audit?action=ai_us_fallback_changed").json()["logs"]
+    assert [("enabled" in x["details"], x["user"]) for x in logs] == [(False, user.user("admin")), (True, user.user("admin"))]
+
+
+def test_fallback_choice_is_per_company_and_admin_only(user, aria):
+    other = Company(aria.db, "aria-other")
+
+    def client(role):
+        r = httpx.post(f"{aria.base}/api/auth/login", json={"username": other.user(role), "password": "tenant-test-password"})
+        return httpx.Client(base_url=f"{aria.base}/api", headers={"Authorization": f"Bearer {r.json()['token']}"})
+    _mode(user, us_fallback=True)
+    assert client("admin").get("/settings/ai-mode").json()["us_fallback"] is False
+    for role in ("dpo", "auditor", "viewer"):
+        assert client(role).post("/settings/ai-mode", json={"us_fallback": True}).status_code == 403
+    assert client("admin").post("/settings/ai-mode", json={}).status_code == 422
+
+
+def test_both_providers_down(user):
+    _mode(user, sovereign_mode=True, us_fallback=True)
+    FakeProvider.broken.update({"publicai", "openai"})
+    r = ask(user, "What is DORA?")
+    assert r.status_code == 503 and r.json() == {"detail": "ai_unavailable"}
+
+
+def test_sovereign_without_its_key_does_not_use_openai_unless_allowed():
+    fake = ThreadingHTTPServer(("127.0.0.1", 0), FakeProvider)
+    threading.Thread(target=fake.serve_forever, daemon=True).start()
+    FakeProvider.seen.clear()
+    FakeProvider.broken.clear()
+    url = f"http://127.0.0.1:{fake.server_port}/openai/v1"
+    with Backend(os.environ["TEST_DB_URL"], log_name=".test_server_nokey.log", OPENAI_API_KEY="test-openai", OPENAI_BASE_URL=url,
+                 OPENAI_API_BASE=url, PUBLICAI_API_KEY="", LITELLM_LOCAL_MODEL_COST_MAP="True",
+                 NO_PROXY="127.0.0.1", no_proxy="127.0.0.1") as server:
+        c = Company(server.db, "nokey")
+        r = httpx.post(f"{server.base}/api/auth/login", json={"username": c.user("admin"), "password": "tenant-test-password"})
+        c.api = httpx.Client(base_url=f"{server.base}/api", headers={"Authorization": f"Bearer {r.json()['token']}"}, timeout=60)
+        state = _mode(c, sovereign_mode=True)
+        assert state["ai_available"] is False and state["unavailable_reason"] == "sovereign_not_configured"
+        r = ask(c, "What is DORA?")
+        assert r.status_code == 503 and r.json() == {"detail": "sovereign_not_configured"} and _sides() == []
+        assert _mode(c, us_fallback=True)["ai_available"] is True
+        r = ask(c, "What is DORA?").json()
+        assert (r["model"], r["fallback"]) == ("gpt-4o", True)
+        _mode(c, us_fallback=False, sovereign_mode=False)  # Performance: OpenAI is the company's own choice
+        assert ask(c, "What is DORA?").json()["fallback"] is False
+    fake.shutdown()
 
 
 def test_provider_failure_is_explicit_audited_and_leaks_nothing(user, aria):

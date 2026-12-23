@@ -28,13 +28,23 @@ async def insert_org(name: str, created_by: str) -> dict:
     return org
 
 
-async def set_ai_sovereign(org_id: str, enabled: bool) -> None:
-    await db.organizations.update_one({"id": org_id}, {"$set": {"ai_sovereign": bool(enabled)}}, upsert=False)
+async def update_ai_settings(org_id: str, values: dict) -> None:
+    await db.organizations.update_one({"id": org_id}, {"$set": values}, upsert=False)
 
 
-async def ai_sovereign(org_id: str) -> Optional[bool]:
-    """The organization's own choice; None = follow the instance default (env)."""
-    return (await get_org(org_id) or {}).get("ai_sovereign")
+async def ai_settings(org_id: str) -> dict:
+    """
+    The organization's AI choices.
+    sovereign: None = follow the instance default (env).
+    us_fallback: False unless an administrator of the organization enabled it.
+    """
+    org = await get_org(org_id) or {}
+    return {
+        "sovereign": org.get("ai_sovereign"),
+        "us_fallback": org.get("ai_us_fallback") is True,
+        "us_fallback_changed_by": org.get("ai_us_fallback_changed_by"),
+        "us_fallback_changed_at": org.get("ai_us_fallback_changed_at"),
+    }
 
 
-__all__ = ["DEFAULT_ORG_ID", "get_org", "public_org", "insert_org", "set_ai_sovereign", "ai_sovereign"]
+__all__ = ["DEFAULT_ORG_ID", "get_org", "public_org", "insert_org", "update_ai_settings", "ai_settings"]

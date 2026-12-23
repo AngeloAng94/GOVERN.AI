@@ -2,7 +2,9 @@
 LLM provider settings, read once from environment variables.
 
 Which mode is active (Sovereign / Performance) is a choice of each organization,
-stored with it: see organizations.ai_sovereign and /api/settings/ai-mode.
+stored with it: see organizations.ai_settings and /api/settings/ai-mode. In
+Sovereign mode the US provider is used only if the organization's administrator
+explicitly enabled the fallback.
 """
 import os
 import logging
@@ -53,31 +55,21 @@ class Settings:
         return bool(self.publicai_api_key) and self.publicai_api_key != "your_publicai_api_key_here"
 
     # ── LLM routing ──────────────────────────────────────────────────
-    def get_llm_model(self, org_choice: Optional[bool] = None) -> dict:
-        """
-        LLM call kwargs for an organization. Falls back to the default model when
-        sovereign mode is off or its provider has no key; callers must show it.
-        """
-        if self.wants_sovereign(org_choice) and self.sovereign_configured:
-            return {
-                "provider": "sovereign",
-                "model": self.sovereign_model,
-                "api_base": self.sovereign_base_url,
-                "api_key": self.publicai_api_key,
-            }
+    def performance_model(self) -> dict:
+        """The OpenAI (US) model."""
+        return {"provider": "performance", "model": self.default_model, "api_key": self.openai_api_key}
+
+    def sovereign_llm(self) -> dict:
         return {
-            "provider": "performance",
-            "model": self.default_model,
-            "api_key": self.openai_api_key,
+            "provider": "sovereign",
+            "model": self.sovereign_model,
+            "api_base": self.sovereign_base_url,
+            "api_key": self.publicai_api_key if self.sovereign_configured else "",
         }
 
-    def get_fallback_model(self) -> dict:
-        """Standard GPT-4o configuration used when sovereign call fails."""
-        return {
-            "provider": "performance",
-            "model": self.default_model,
-            "api_key": self.openai_api_key,
-        }
+    def get_llm_model(self, org_choice: Optional[bool] = None) -> dict:
+        """The provider the organization chose. Never silently replaced by another one."""
+        return self.sovereign_llm() if self.wants_sovereign(org_choice) else self.performance_model()
 
 
 # Module-level singleton
